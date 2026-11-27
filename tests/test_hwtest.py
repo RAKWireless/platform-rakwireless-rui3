@@ -178,6 +178,11 @@ class MaskTests(unittest.TestCase):
         self.assertEqual(mask("C:\\Users\\Jane Doe\\.platformio and C:/Users/Jane Doe/x, by Jane Doe"),
                          "~\\.platformio and ~/x, by <user>")
 
+    def test_user_name_is_masked_as_a_whole_word_only(self):
+        mask = hwtest.make_masker(user="rak", home="C:\\Users\\rak")
+        self.assertEqual(mask("C:\\Users\\rak\\x\\platform-rakwireless-rui3, rak4631, user rak, (rak)"),
+                         "~\\x\\platform-rakwireless-rui3, rak4631, user <user>, (<user>)")
+
     def test_short_user_names_are_left(self):
         mask = hwtest.make_masker(user="me", home="/home/me")
         self.assertEqual(mask("/home/me/x, me and some"), "~/x, me and some")

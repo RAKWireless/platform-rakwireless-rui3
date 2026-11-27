@@ -372,14 +372,15 @@ def make_masker(user=None, home=None):
     home = os.path.expanduser("~") if home is None else home
     pairs = [(variant, "~") for variant in sorted({home, home.replace("\\", "/")}, key=len, reverse=True)
              if len(variant) > 1]
-    if len(user) >= 3:
-        # Shorter names would match inside unrelated words.
-        pairs.append((user, "<user>"))
+    # The user name only as a whole word: a user called "rak" would otherwise
+    # turn every rak4631 into <user>4631. Names shorter than three characters
+    # are left alone, as whole words they are too common ("me").
+    name = re.compile(r"(?<!\w)" + re.escape(user) + r"(?!\w)") if len(user) >= 3 else None
 
     def mask(text):
         for old, new in pairs:
             text = text.replace(old, new)
-        return text
+        return name.sub("<user>", text) if name else text
     return mask
 
 
