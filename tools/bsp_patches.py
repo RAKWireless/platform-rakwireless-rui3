@@ -10,6 +10,16 @@ file, in which case a warning is reported and the file is left as it was.
 
 import os
 
+# One line per patch for users, in the order apply_all() applies them. The
+# release notes of every BSP release list these lines (tools/bsp.py notes), so
+# a new or changed patch needs its line here too.
+PATCH_NOTES = [
+    ("FUOTA", "guards in the LoRaWAN FUOTA package sources, so they compile with the LoRaMac "
+              "version the 4.x BSPs ship."),
+    ("`app.h`", "the BSP headers reach the variant's own `app.h` even when the sketch has a "
+                "file of that name."),
+]
+
 # The FUOTA package sources (LmhpFragmentation.c, LmhpClockSync.c,
 # LmhpRemoteMcastSetup.c) still use the LmhPackage_t API of LoRaMac-node 4.4.7:
 # an IsRunning member and an OnSendRequest callback. With LORA_STACK_104 defined

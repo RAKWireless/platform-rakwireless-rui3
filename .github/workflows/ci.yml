@@ -1,0 +1,163 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    # Weekly, with the latest PlatformIO Core (see PLATFORMIO_VERSION).
+    - cron: "0 5 * * 1"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # Pushes and pull requests use the PlatformIO Core release the platform is
+  # tested with. The weekly run takes the latest one, so a PlatformIO release
+  # that breaks the platform shows up there without blocking pull requests.
+  PLATFORMIO_VERSION: ${{ github.event_name == 'schedule' && 'latest' || '6.1.19' }}
+  PYTHONUTF8: "1"
+
+jobs:
+  lint:
+    name: Lint workflows
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # actionlint checks expressions, permissions, reusable-workflow inputs
+      # and the inputs of the local setup action, and runs shellcheck (which
+      # the runner image has) on every run: script.
+      - name: Install actionlint
+        env:
+          ACTIONLINT_VERSION: "1.7.12"
+          ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+        run: |
+          archive="actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          curl -fsSL -o "$RUNNER_TEMP/$archive" \
+            "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/$archive"
+          echo "$ACTIONLINT_SHA256  $RUNNER_TEMP/$archive" | sha256sum --check --strict -
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP" actionlint
+
+      - name: Run actionlint
+        run: '"$RUNNER_TEMP/actionlint" -color'
+
+  tests:
+    name: Unit tests (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-15-intel, macos-15]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+
+      # PlatformIO's own dependencies bring pyserial, which the upload tests use.
+      - uses: ./.github/actions/setup-pio
+        with:
+          platformio-version: ${{ env.PLATFORMIO_VERSION }}
+          cache: "false"
+
+      - name: Run the unit tests
+        shell: bash
+        env:
+          RUNNER_LABEL: ${{ matrix.os }}
+        run: python .github/scripts/run_tests.py --title "Unit tests on $RUNNER_LABEL"
+
+  generated:
+    name: Generated files
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Fetch the pinned BSP packages
+        run: python tools/bsp.py fetch --pinned --out "$RUNNER_TEMP/bsp"
+
+      - name: Check boards/, the platform.json board list and the README tables
+        run: python tools/boards.py --pinned --dist "$RUNNER_TEMP/bsp" --check
+
+  build:
+    name: Build examples (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-15-intel, macos-15]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/setup-pio
+        with:
+          platformio-version: ${{ env.PLATFORMIO_VERSION }}
+
+      # A forward-slash path works on every OS. Listing the boards right after
+      # the install fails in seconds if the platform did not resolve, before
+      # any toolchain download.
+      - name: Install the platform from this checkout
+        run: |
+          workspace=$(python -c 'import os, pathlib; print(pathlib.Path(os.environ["GITHUB_WORKSPACE"]).as_posix())')
+          pio pkg install --global --platform "symlink://$workspace"
+          pio pkg list --global --only-platforms
+          pio boards --installed rak | tee "$RUNNER_TEMP/boards.txt"
+          for board in rak3172 rak4631 rak11720; do
+            grep -q "^$board " "$RUNNER_TEMP/boards.txt" || { echo "::error::board $board is not installed"; exit 1; }
+          done
+
+      # The images then depend only on the commit, so the compare job can
+      # tell an OS-specific difference from the build time.
+      - name: Stamp the commit time as the build time
+        run: echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
+
+      - name: Build system-info
+        run: pio run -d examples/system-info
+
+      - name: Build lorawan-otaa
+        run: pio run -d examples/lorawan-otaa
+
+      - name: Collect the images
+        if: ${{ !cancelled() }}
+        run: python .github/scripts/compare_firmware.py collect --out "$RUNNER_TEMP/firmware" examples
+
+      - name: Upload the images
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: firmware-${{ matrix.os }}
+          path: ${{ runner.temp }}/firmware
+          if-no-files-found: error
+          retention-days: 14
+
+  compare:
+    name: Compare images across runners
+    needs: build
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: firmware-*
+          path: ${{ runner.temp }}/artifacts
+
+      # Report only: Windows path strings in the images are still expected to
+      # differ. With --strict this step would fail on any difference.
+      - name: Compare
+        run: |
+          python .github/scripts/compare_firmware.py compare "$RUNNER_TEMP/artifacts" | tee -a "$GITHUB_STEP_SUMMARY"

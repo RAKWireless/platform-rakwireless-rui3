@@ -9,7 +9,21 @@ as `bsp-<upstream tag>` releases.
 
 ## [Unreleased]
 
-Nothing yet.
+### Added
+
+- Continuous integration on Linux, Windows, an Intel Mac and an Apple Silicon Mac: the unit tests,
+  a check of the generated board files, builds of both examples for every MCU family, and a
+  comparison of the firmware images the four runners build.
+- Reproducible images: with `SOURCE_DATE_EPOCH` set (seconds since 1970), the firmware's build
+  date and time are that moment in UTC instead of the local time, so the same sources give
+  byte-identical images.
+- Release workflows that prepare drafts for the maintainer to publish: BSP releases built from
+  `master`, platform releases checked by clean installs on all four OSes, and a weekly check that
+  opens an issue when RAKwireless tags a newer BSP.
+- Maintainer commands in `tools/bsp.py`: `pinned`, `fetch`, `compare` (tarballs member by member),
+  `notes`, `upstream` and `release-name`, and packaging revisions (`--revision`), for
+  repackaging a BSP tag that already has a release. `tools/boards.py --pinned` checks the board
+  files against the pinned BSP.
 
 ## [4.3.0] - 2026-11-25
 

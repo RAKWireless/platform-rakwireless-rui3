@@ -1,0 +1,144 @@
+name: BSP release
+
+# Builds the framework packages for an upstream tag and creates a draft
+# bsp-<tag> release holding them. The maintainer reviews the draft and
+# publishes it; until then PlatformIO users cannot download its files.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Upstream tag, e.g. v4.3.0_410
+        required: true
+        type: string
+      revision:
+        description: Packaging revision, 2 or more, only to repackage a tag that already has a release
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bsp-release
+  cancel-in-progress: false
+
+jobs:
+  guard:
+    name: Check the request
+    runs-on: ubuntu-latest
+    # GitHub shows draft releases only to tokens that can push, so the guard
+    # needs contents: write to see an existing draft. It only reads.
+    permissions:
+      contents: write
+    outputs:
+      tag: ${{ inputs.tag }}
+      revision: ${{ inputs.revision }}
+      release: ${{ steps.name.outputs.release }}
+    steps:
+      - name: Refuse anything but master
+        if: github.ref != 'refs/heads/master'
+        env:
+          REF: ${{ github.ref }}
+        run: |
+          echo "::error::BSP releases are built from master only, so the published files come from reviewed code (this run is on $REF)."
+          exit 1
+
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Release name
+        id: name
+        env:
+          TAG: ${{ inputs.tag }}
+          REVISION: ${{ inputs.revision }}
+        run: |
+          release=$(python tools/bsp.py release-name --tag "$TAG" ${REVISION:+--revision "$REVISION"})
+          echo "release=$release" >> "$GITHUB_OUTPUT"
+          echo "Release: $release"
+
+      - name: Refuse an existing release or tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE: ${{ steps.name.outputs.release }}
+        run: |
+          gh release list --repo "$GITHUB_REPOSITORY" --limit 1000 --json tagName,isDraft > "$RUNNER_TEMP/releases.json"
+          if python .github/scripts/release_check.py has-release "$RELEASE" < "$RUNNER_TEMP/releases.json"; then
+            echo "::error::A release $RELEASE already exists (published or draft). Published BSP files never change: use a packaging revision to repackage, or delete the draft first."
+            exit 1
+          fi
+          if [ -n "$(git ls-remote --tags origin "refs/tags/$RELEASE")" ]; then
+            echo "::error::A tag $RELEASE already exists; delete it first if it belongs to a deleted test draft."
+            exit 1
+          fi
+
+  build:
+    name: Build
+    needs: guard
+    permissions:
+      contents: read
+    uses: ./.github/workflows/bsp.yml
+    with:
+      tag: ${{ needs.guard.outputs.tag }}
+      revision: ${{ needs.guard.outputs.revision }}
+
+  draft:
+    name: Create the draft release
+    needs: [guard, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ needs.guard.outputs.tag }}
+      REVISION: ${{ needs.guard.outputs.revision }}
+      RELEASE: ${{ needs.guard.outputs.release }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ needs.guard.outputs.release }}
+          path: dist
+
+      - name: Write the release notes
+        run: |
+          python tools/bsp.py notes --tag "$TAG" ${REVISION:+--revision "$REVISION"} --dist dist --repo "$GITHUB_REPOSITORY" > "$RUNNER_TEMP/notes.md"
+          cat "$RUNNER_TEMP/notes.md"
+
+      # Checked again right before creating, in case another run got there
+      # first while this one was building.
+      - name: Create the draft
+        run: |
+          gh release list --repo "$GITHUB_REPOSITORY" --limit 1000 --json tagName,isDraft > "$RUNNER_TEMP/releases.json"
+          if python .github/scripts/release_check.py has-release "$RELEASE" < "$RUNNER_TEMP/releases.json"; then
+            echo "::error::A release $RELEASE appeared while this run was building."
+            exit 1
+          fi
+          title="RUI3 BSP packages $TAG${REVISION:+ revision $REVISION}"
+          gh release create "$RELEASE" --repo "$GITHUB_REPOSITORY" --draft --target "$GITHUB_SHA" \
+            --title "$title" --notes-file "$RUNNER_TEMP/notes.md" \
+            dist/*.tar.gz dist/*.tar.gz.sha256 "dist/$RELEASE.json"
+
+      # gh has been seen to fall back to an "untagged-..." draft when a
+      # release already exists for the tag; the draft must carry the tag.
+      - name: Check the draft
+        run: |
+          gh release list --repo "$GITHUB_REPOSITORY" --limit 1000 --json tagName,isDraft > "$RUNNER_TEMP/releases.json"
+          if ! python .github/scripts/release_check.py has-release "$RELEASE" --draft < "$RUNNER_TEMP/releases.json"; then
+            echo "::error::The new draft is not tagged $RELEASE; delete it and check the releases page."
+            exit 1
+          fi
+          url=$(gh release view "$RELEASE" --repo "$GITHUB_REPOSITORY" --json url --jq .url)
+          {
+            echo "Draft release **$RELEASE** created: $url"
+            echo
+            echo "Review it, then publish it. Until then PlatformIO users cannot download its files."
+          } >> "$GITHUB_STEP_SUMMARY"

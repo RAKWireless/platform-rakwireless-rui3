@@ -1,0 +1,156 @@
+name: Release
+
+# Pushing a platform tag vX.Y.Z checks it and creates a draft release with its
+# CHANGELOG section as notes, after clean machines on every OS have installed
+# the platform from the tag and built the examples. The maintainer reviews the
+# draft, sets or clears the pre-release flag, and publishes it.
+#
+# Started by hand for an existing tag, it runs the same checks and creates
+# nothing.
+
+on:
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing platform tag to check, e.g. v4.3.0 (nothing is created)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
+  PLATFORMIO_VERSION: "6.1.19"
+  PYTHONUTF8: "1"
+
+jobs:
+  check:
+    name: Check the tag
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Version, master, CHANGELOG and public BSP files
+        run: python .github/scripts/release_check.py check --tag "$TAG" --notes "$RUNNER_TEMP/notes.md"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-notes
+          path: ${{ runner.temp }}/notes.md
+          if-no-files-found: error
+          retention-days: 7
+
+  clean-install:
+    name: Clean install (${{ matrix.os }})
+    needs: check
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-15-intel, macos-15]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # Only the examples come from the checkout; the platform is installed
+      # from the tag on GitHub, as users install it.
+      - uses: actions/checkout@v7
+        with:
+          ref: refs/tags/${{ env.TAG }}
+
+      - uses: ./.github/actions/setup-pio
+        with:
+          platformio-version: ${{ env.PLATFORMIO_VERSION }}
+          cache: "false"
+
+      # The README gives Windows users the archive URL, which needs no Git,
+      # and everyone else the Git URL.
+      - name: Point the examples at the tag
+        env:
+          RUNNER_OS_NAME: ${{ runner.os }}
+        run: |
+          if [ "$RUNNER_OS_NAME" = Windows ]; then
+            spec="https://github.com/$GITHUB_REPOSITORY/archive/refs/tags/$TAG.zip"
+          else
+            spec="https://github.com/$GITHUB_REPOSITORY.git#$TAG"
+          fi
+          mkdir -p "$RUNNER_TEMP/examples"
+          for example in system-info lorawan-otaa; do
+            cp -R "examples/$example" "$RUNNER_TEMP/examples/$example"
+            ini="$RUNNER_TEMP/examples/$example/platformio.ini"
+            sed -e "s|^platform *=.*|platform = $spec|" "$ini" > "$ini.new"
+            mv "$ini.new" "$ini"
+            grep '^platform' "$ini"
+          done
+
+      - name: Build system-info
+        run: pio run -d "$RUNNER_TEMP/examples/system-info"
+
+      - name: Build lorawan-otaa
+        run: pio run -d "$RUNNER_TEMP/examples/lorawan-otaa"
+
+  draft:
+    name: Create the draft release
+    needs: [check, clean-install]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-notes
+          path: ${{ runner.temp }}
+
+      - name: Create the draft
+        run: |
+          gh release list --repo "$GITHUB_REPOSITORY" --limit 1000 \
+            --json tagName,isDraft,isPrerelease,publishedAt > "$RUNNER_TEMP/releases.json"
+          if python .github/scripts/release_check.py has-release "$TAG" < "$RUNNER_TEMP/releases.json"; then
+            echo "::error::A release $TAG already exists (published or draft)."
+            exit 1
+          fi
+          # Keep the flag of the latest published release; the maintainer
+          # changes it on the draft if this release is the one to change it.
+          prerelease=$(python .github/scripts/release_check.py prerelease < "$RUNNER_TEMP/releases.json")
+          flags=()
+          if [ "$prerelease" = true ]; then flags+=(--prerelease); fi
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
+            --title "$TAG" --notes-file "$RUNNER_TEMP/notes.md" "${flags[@]}"
+
+      - name: Check the draft
+        run: |
+          gh release list --repo "$GITHUB_REPOSITORY" --limit 1000 --json tagName,isDraft > "$RUNNER_TEMP/releases.json"
+          if ! python .github/scripts/release_check.py has-release "$TAG" --draft < "$RUNNER_TEMP/releases.json"; then
+            echo "::error::The new draft is not tagged $TAG; delete it and check the releases page."
+            exit 1
+          fi
+          url=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json url --jq .url)
+          {
+            echo "Draft release **$TAG** created: $url"
+            echo
+            echo "Review the notes and the pre-release flag, then publish it."
+          } >> "$GITHUB_STEP_SUMMARY"

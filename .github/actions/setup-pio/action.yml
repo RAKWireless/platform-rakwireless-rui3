@@ -1,0 +1,46 @@
+name: Set up PlatformIO
+description: Python 3.12 and PlatformIO Core, optionally with PlatformIO's package cache.
+
+inputs:
+  platformio-version:
+    description: PlatformIO Core version to install, or "latest".
+    required: false
+    default: "6.1.19"
+  cache:
+    description: Restore and save ~/.platformio/packages and ~/.platformio/.cache ("true" or "false").
+    required: false
+    default: "true"
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v7
+      with:
+        python-version: "3.12"
+
+    - name: Install PlatformIO Core
+      shell: bash
+      env:
+        PIO_VERSION: ${{ inputs.platformio-version }}
+      run: |
+        if [ "$PIO_VERSION" = latest ]; then
+          spec=platformio
+        else
+          spec="platformio==$PIO_VERSION"
+        fi
+        python -m pip install --disable-pip-version-check --quiet "$spec"
+        pio --version
+
+    # The toolchain packages are built per OS and CPU, and both macOS runners
+    # report runner.os "macOS", so the key needs runner.arch too. The BSP
+    # packages are named by platform.json, which is hashed in as well.
+    - name: Cache PlatformIO packages
+      if: inputs.cache == 'true'
+      uses: actions/cache@v6
+      with:
+        path: |
+          ~/.platformio/packages
+          ~/.platformio/.cache
+        key: pio-${{ runner.os }}-${{ runner.arch }}-${{ inputs.platformio-version }}-${{ hashFiles('platform.json') }}
+        restore-keys: |
+          pio-${{ runner.os }}-${{ runner.arch }}-${{ inputs.platformio-version }}-
