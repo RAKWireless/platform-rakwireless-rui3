@@ -33,6 +33,10 @@ python tools/bsp.py notes --tag v4.3.0_400 --dist dist        # Markdown notes f
 python tools/bsp.py upstream [--pinned-tag v4.3.0_394]        # RAK tags newer than the pin
 python tools/boards.py --pinned --check                       # against the pinned tarballs in dist/
 
+# Hardware session on this machine (any OS): install, build, upload, check, report
+python tools/hwtest.py session --ref v4.3.0 [--flash] [--occupied]
+python tools/hwtest.py ports | bootcheck --board rak4631 | facts
+
 # Platform release checks (what the release workflow runs on a tag)
 python .github/scripts/release_check.py check --tag v4.3.1
 
@@ -54,6 +58,7 @@ actionlint
 - `tools/bsp.py` — Repackages upstream BSP tags into framework tarballs (`package`) and points `platform.json` at them (`pin`)
 - `tools/bsp_patches.py` — Compatibility patches applied while repackaging (tested in `tests/test_bsp_patches.py`)
 - `tools/boards.py` — Generates `boards/*.json`, the board list in `platform.json`, and the two generated blocks of `README.md` (board table, board options); the rest of the README is written by hand
+- `tools/hwtest.py` — Hardware session runner, the one maintainer tool meant to run on Windows and macOS too: installs PlatformIO and the platform as a user would, builds the examples, uploads with a known `SOURCE_DATE_EPOCH` and checks `AT+BUILDTIME=?`, records serial ports around `at+boot`, writes a Markdown report. Standard library only until it opens a port, then it runs itself again with PlatformIO's Python (pyserial)
 - `examples/` — Example PlatformIO projects (lorawan-otaa, system-info)
 - `tests/` — `python -m unittest discover -s tests` (the serial upload tests run against simulated boards on a pty and need pyserial: use PlatformIO's Python, `~/.platformio/penv/bin/python`)
 - `.github/workflows/` — `ci.yml` (tests, generated files, four-OS builds, image comparison, workflow lint), `bsp.yml` (repackaging and a build against it), `bsp-release.yml` (draft BSP release), `release.yml` (checks and draft platform release on a `vX.Y.Z` tag), `upstream.yml` (weekly check for new RAK tags)

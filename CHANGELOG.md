@@ -24,6 +24,10 @@ as `bsp-<upstream tag>` releases.
   `notes`, `upstream` and `release-name`, and packaging revisions (`--revision`), for
   repackaging a BSP tag that already has a release. `tools/boards.py --pinned` checks the board
   files against the pinned BSP.
+- `tools/hwtest.py`, a hardware session runner for Windows, macOS and Linux. It installs
+  PlatformIO and the platform as a user would, builds the examples, uploads to the connected
+  boards, and checks each one reports the build time of the new image (`AT+BUILDTIME=?`). The
+  result is a Markdown report.
 
 ## [4.3.0] - 2026-11-25
 
