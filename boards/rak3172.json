@@ -18,7 +18,7 @@
   "frameworks": [
     "arduino"
   ],
-  "name": "RAK3172 WisDuo Module",
+  "name": "RAK3172 WisDuo Module (stale)",
   "upload": {
     "maximum_ram_size": 48640,
     "maximum_size": 200704,
