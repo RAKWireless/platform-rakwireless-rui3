@@ -16,6 +16,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools"))
 import hwtest  # noqa: E402
@@ -112,7 +113,7 @@ class FolderTests(unittest.TestCase):
         shutil.rmtree(self.tmp)
 
     def write(self, rel, text, newline=None):
-        path = os.path.join(self.tmp, rel)
+        path = os.path.join(self.tmp, *rel.split("/"))
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w", encoding="utf-8", newline=newline) as f:
             f.write(text)
@@ -249,6 +250,14 @@ class AtTests(unittest.TestCase):
         self.assertIsNone(status["error"])
         self.assertTrue(board.closed)
 
+    def test_board_status_with_echo_on(self):
+        # ATE on: the console repeats each query before its answer.
+        board = FakeBoard({b"AT+VER=?": b"AT+VER=?\r\nAT+VER=RUI_4.3.0_RAK3172-E\r\nOK\r\n",
+                           b"AT+BUILDTIME=?": b"AT+BUILDTIME=?\r\nAT+BUILDTIME=20261126-101010\r\nOK\r\n"})
+        status = hwtest.board_status("COM3", 2.0, opener=lambda: board, wait=0.5)
+        self.assertEqual(status["version"], "RUI_4.3.0_RAK3172-E")
+        self.assertEqual(status["buildtime"], "20261126-101010")
+
     def test_a_silent_board(self):
         status = hwtest.board_status("COM5", 0.3, opener=lambda: FakeBoard(), wait=0.1)
         self.assertEqual(status["error"], "no AT answer")
@@ -318,6 +327,16 @@ class RunTests(unittest.TestCase):
         self.assertIsNone(run.code)
         self.assertLess(run.seconds, 20)
 
+    def test_stream_stops_the_children_too(self):
+        # A grandchild that keeps the output pipe open, as PlatformIO's build
+        # and upload processes do, must not keep the read loop waiting.
+        child = ("import subprocess, sys, time; "
+                 "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)']); time.sleep(30)")
+        run = hwtest.stream([sys.executable, "-c", child], os.path.join(self.tmp, "tree.log"),
+                            timeout=1.0, echo=False)
+        self.assertIsNone(run.code)
+        self.assertLess(run.seconds, 15)
+
     def test_stream_reports_a_missing_program(self):
         run = hwtest.stream([os.path.join(self.tmp, "no-such-program")], os.path.join(self.tmp, "m.log"),
                             echo=False)
@@ -360,6 +379,171 @@ class RunTests(unittest.TestCase):
         # platform.py, which needs PlatformIO.
         with open(hwtest.__file__, encoding="utf-8") as f:
             self.assertNotRegex(f.read(), r"(?m)^\s*(import platform\b|from platform import)")
+
+
+class CheckTests(unittest.TestCase):
+    """bootcheck, upload_check and occupied_check, with the ports, the serial
+    port and PlatformIO replaced by fakes."""
+
+    HWIDS = [(0x1915, 0x521F)]
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.session = hwtest.Session(os.path.join(self.tmp, "report"), ["session"])
+        self.patches = [mock.patch.object(hwtest, "IS_WINDOWS", False),
+                        mock.patch.object(hwtest, "_echo", lambda text: None)]
+        for p in self.patches:
+            p.start()
+
+    def tearDown(self):
+        for p in self.patches:
+            p.stop()
+        shutil.rmtree(self.tmp)
+
+    def bootcheck(self, before, after, own="COM5"):
+        listings = [before]
+
+        def lister():
+            listing = listings.pop(0) if listings else after
+            return listing
+
+        with mock.patch.object(hwtest, "list_ports", lister), \
+                mock.patch.object(hwtest, "open_serial", lambda *a, **k: FakeBoard()):
+            # The watch starts after at+boot's half-second pause, so wait must be longer.
+            return hwtest.bootcheck(self.session, "rak4631", own, self.HWIDS, wait=0.8)
+
+    def test_bootloader_on_the_same_port(self):
+        check = self.bootcheck([port("COM5", NRF52, "A")], [port("COM5", NRF52, "A")])
+        self.assertEqual(check["bootloader_port"], "COM5")
+        self.assertIn("same name", check["summary"])
+        self.assertEqual(self.session.failures, [])
+
+    def test_bootloader_on_a_new_port_beside_another_board(self):
+        other = port("COM9", NRF52, "B")
+        check = self.bootcheck([port("COM5", NRF52, "A"), other], [other, port("COM7", NRF52, "A")])
+        self.assertEqual(check["bootloader_port"], "COM7")
+        self.assertEqual(check["bootloader_ports"], ["COM7"])
+
+    def test_another_boards_port_is_never_taken(self):
+        other = port("COM9", NRF52, "B")
+        check = self.bootcheck([port("COM5", NRF52, "A"), other], [other])
+        self.assertIsNone(check["bootloader_port"])
+        self.assertEqual(check["bootloader_ports"], [])
+        self.assertEqual(self.session.failures, ["rak4631: no bootloader port after at+boot"])
+
+    def test_two_new_ports_are_ambiguous(self):
+        check = self.bootcheck([port("COM5", NRF52, "A")], [port("COM7", NRF52, "A"), port("COM8", NRF52, "C")])
+        self.assertIsNone(check["bootloader_port"])
+        self.assertEqual(check["bootloader_ports"], ["COM7", "COM8"])
+        self.assertIn("which one is this board's bootloader is unknown", check["summary"])
+
+    def upload(self, stamp, reported, code=0):
+        """upload_check with a fake PlatformIO that stamps version.c with
+        stamp(epoch) (None: writes nothing) and a board that then reports
+        `reported`."""
+        project = os.path.join(self.tmp, "project")
+        version_c = hwtest.version_c_path(project, "rak3172")
+        os.makedirs(os.path.dirname(version_c), exist_ok=True)
+        with open(version_c, "w") as f:
+            f.write('#define BUILD_DATE "20200101"\n#define BUILD_TIME "000000"\n')
+        seen = {}
+
+        def run(cmd, name, env=None, timeout=None):
+            seen["epoch"] = int(env["SOURCE_DATE_EPOCH"])
+            value = stamp(seen["epoch"]) if stamp else None
+            if value:
+                date, _, clock = value.partition("-")
+                with open(version_c, "w") as f:
+                    f.write('#include "x.h"\n#define BUILD_DATE "%s"\n#define  BUILD_TIME  "%s"\n' % (date, clock))
+            log = os.path.join(self.tmp, "u.log")
+            open(log, "w").close()
+            return hwtest.Run(code, "", 1.0, log)
+
+        self.session.run = run
+        board = {}
+        with mock.patch.object(hwtest, "port_after", lambda p, h, *a: p), \
+                mock.patch.object(hwtest, "board_status",
+                                  lambda p, s=15.0, **k: {"buildtime": reported(seen["epoch"]), "error": None}):
+            board["record"] = hwtest.upload_check(self.session, "pio", project, "rak3172", "COM3",
+                                                  [(0x1A86, 0x7523)], autodetect=False)
+        return board["record"]
+
+    def test_upload_with_source_date_epoch(self):
+        record = self.upload(hwtest.expected_buildtime, hwtest.expected_buildtime)
+        self.assertTrue(record["ok"])
+        self.assertTrue(record["fixed_time"])
+        self.assertEqual(self.session.failures, [])
+
+    def test_upload_with_a_platform_that_stamps_local_time(self):
+        # v4.3.0 ignores SOURCE_DATE_EPOCH: the expected value is what it stamped.
+        record = self.upload(lambda epoch: "20261130-171500", lambda epoch: "20261130-171500")
+        self.assertTrue(record["ok"])
+        self.assertIs(record["fixed_time"], False)
+        self.assertEqual(record["expected"], "20261130-171500")
+        report = hwtest.render_report({"uploads": [dict(record, auto_detected=None)]})
+        self.assertIn("stamped the local time of each build", report)
+
+    def test_upload_reporting_the_old_build_fails(self):
+        record = self.upload(lambda epoch: "20261130-171500", lambda epoch: "20261130-160000")
+        self.assertFalse(record["ok"])
+        self.assertEqual(len(self.session.failures), 1)
+
+    def test_a_stale_version_c_is_not_taken_for_this_build(self):
+        # The build stopped before stamping: the stamp from an earlier build
+        # (20200101-000000) must not count, even if the board reports it.
+        record = self.upload(None, lambda epoch: "20200101-000000")
+        self.assertFalse(record["ok"])
+        self.assertIsNone(record["expected"])
+
+    def occupied(self, code, output):
+        def run(cmd, name, env=None, timeout=None):
+            log = os.path.join(self.tmp, "o.log")
+            open(log, "w").close()
+            return hwtest.Run(code, output, 2.0, log)
+
+        self.session.run = run
+        with mock.patch.object(hwtest, "open_serial", lambda *a, **k: FakeBoard()), \
+                mock.patch.object(hwtest, "board_status", lambda p, s=15.0, **k: {"buildtime": None}):
+            return hwtest.occupied_check(self.session, "pio", self.tmp, "rak3172", "COM3")
+
+    def test_occupied_port_refused(self):
+        record = self.occupied(1, "Uploading\nError: serial error on COM3: could not open port 'COM3': "
+                                  "PermissionError(13, 'Access is denied.')\n")
+        self.assertTrue(record["refused_on_port"])
+        self.assertEqual(self.session.failures, [])
+
+    def test_occupied_port_upload_succeeded(self):
+        self.occupied(0, "Uploading\nDone\n")
+        self.assertIn("succeeded although COM3 was held open", self.session.failures[0])
+
+    def test_occupied_port_timeout_or_no_start(self):
+        self.occupied(None, "cannot start: no pio")
+        self.assertIn("did not finish", self.session.failures[0])
+
+    def test_occupied_port_build_error(self):
+        self.occupied(1, "src/main.cpp:3: error: expected ';'\n*** [firmware.elf] Error 1\n")
+        self.assertIn("without an error about the port", self.session.failures[0])
+
+
+class VersionStampTests(unittest.TestCase):
+    def test_stamped_buildtime(self):
+        tmp = tempfile.mkdtemp()
+        try:
+            path = os.path.join(tmp, "version.c")
+            self.assertIsNone(hwtest.stamped_buildtime(path))
+            with open(path, "w") as f:
+                f.write('#define BUILD_DATE "20261130"\n#define BUILD_TIME "101500"\n'
+                        'const char *build_date = {BUILD_DATE};\n')
+            self.assertEqual(hwtest.stamped_buildtime(path), "20261130-101500")
+            with open(path, "w") as f:
+                f.write('#define BUILD_DATE ""\n')
+            self.assertIsNone(hwtest.stamped_buildtime(path))
+        finally:
+            shutil.rmtree(tmp)
+
+    def test_version_c_path(self):
+        self.assertEqual(hwtest.version_c_path("p", "rak3172"),
+                         os.path.join("p", ".pio", "build", "rak3172", "FrameworkRUI3Version", "version.c"))
 
 
 class ReportTests(unittest.TestCase):

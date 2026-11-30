@@ -29,6 +29,16 @@ as `bsp-<upstream tag>` releases.
   boards, and checks each one reports the build time of the new image (`AT+BUILDTIME=?`). The
   result is a Markdown report.
 
+### Fixed
+
+- STM32WLE5 uploads: looking for the AT console's baud rate, the uploader now skips a rate the
+  serial driver refuses, instead of stopping. macOS sets rates above 230400 through a separate
+  call, which a driver can refuse.
+- STM32WLE5 uploads: with AT command echo on (`ATE`), the RUI3 major-version check read the echoed
+  query instead of the version, and so did not run.
+- nRF52840: the DFU package (`firmware.zip`) built on Windows differed from the Linux and macOS
+  one in a ZIP header field that records the host OS. It is now the same on every OS.
+
 ## [4.3.0] - 2026-11-25
 
 First release, published as a pre-release: so far the platform has been used on Linux only.

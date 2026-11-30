@@ -23,6 +23,7 @@ usage: python stm32_ymodem.py --port /dev/ttyUSB0 .pio/build/<env>/firmware.bin
 
 import argparse
 import binascii
+import errno
 import os
 import re
 import struct
@@ -119,11 +120,25 @@ def in_bootloader(ser):
 
 
 def _set_baudrate(ser, baudrate):
+    """Set the port's rate; False when this host's driver does not support it.
+
+    pyserial sets a rate the OS has no constant for with an ioctl of its own:
+    IOSSIOSPEED on macOS (whose constants stop at 230400), BOTHER on Linux. A
+    driver that rejects the rate makes that ioctl fail with ENOTTY or EINVAL,
+    raised as a plain OSError rather than a SerialException. Such a rate is
+    skipped like any other unsupported one, so the AT console search goes on
+    with the next rate instead of ending the upload. Other errors, such as a
+    board unplugged mid-search, still stop it.
+    """
     serial = _serial()
     try:
         ser.baudrate = baudrate
     except (ValueError, serial.SerialException):
-        return False  # a rate this host's driver does not support
+        return False
+    except OSError as exc:
+        if exc.errno in (errno.ENOTTY, errno.EINVAL):
+            return False
+        raise
     return True
 
 
@@ -143,7 +158,9 @@ def firmware_version(ser):
     ser.reset_input_buffer()
     ser.write(b"AT+VER=?\r\n")
     reply = _read_for(ser, REPLY_WAIT, until=(b"OK\r\n", b"ERROR"))
-    match = re.search(br"AT\+VER=(\S+)", reply)
+    # With echo on (ATE), the console repeats the query before the answer:
+    # "AT+VER=?" is not the version, and taking it would skip the check below.
+    match = re.search(br"AT\+VER=([^?\s]\S*)", reply)
     return match.group(1).decode("ascii", "replace") if match else None
 
 

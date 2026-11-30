@@ -158,6 +158,9 @@ jobs:
 
       # Report only: Windows path strings in the images are still expected to
       # differ. With --strict this step would fail on any difference.
+      # --expect lists the build matrix's runners, so a runner whose job
+      # stopped before uploading its images shows as missing.
       - name: Compare
         run: |
-          python .github/scripts/compare_firmware.py compare "$RUNNER_TEMP/artifacts" | tee -a "$GITHUB_STEP_SUMMARY"
+          python .github/scripts/compare_firmware.py compare "$RUNNER_TEMP/artifacts" \
+            --expect ubuntu-latest,windows-latest,macos-15-intel,macos-15 | tee -a "$GITHUB_STEP_SUMMARY"

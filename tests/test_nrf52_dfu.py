@@ -24,6 +24,7 @@ import tempfile
 import threading
 import unittest
 import zipfile
+from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "builder"))
 import nrf52_dfu as dfu  # noqa: E402
@@ -274,6 +275,12 @@ class Nrf52DfuTest(unittest.TestCase):
         self.assertEqual(dat[:-64], b"\x12" + varint(len(signed) + 64) + signed)
         with open(path, "rb") as a, open(self.package("again.zip"), "rb") as b:
             self.assertEqual(a.read(), b.read(), "packages are not reproducible")
+        # zipfile marks entries made on Windows as MS-DOS ones: the package must
+        # not depend on it.
+        with mock.patch.object(sys, "platform", "win32"):
+            on_windows = self.package("windows.zip")
+        with open(path, "rb") as a, open(on_windows, "rb") as b:
+            self.assertEqual(a.read(), b.read(), "the package depends on the host OS")
 
     def test_package_options(self):
         recipe = ["/nrfutil", "pkg", "generate", "--hw-version", "52", "--application-version", "1",

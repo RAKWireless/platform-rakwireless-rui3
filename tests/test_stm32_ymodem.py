@@ -14,6 +14,7 @@ simulated one loses what arrives while it is still sending an answer.
 """
 
 import binascii
+import errno
 import os
 import select
 import shutil
@@ -29,8 +30,13 @@ import stm32_ymodem as ym  # noqa: E402
 
 try:
     import serial  # noqa: F401
+    HAVE_SERIAL = True
+except ImportError:
+    HAVE_SERIAL = False
+
+try:
     import termios
-    HAVE_PTY = hasattr(os, "openpty")
+    HAVE_PTY = HAVE_SERIAL and hasattr(os, "openpty")
 except ImportError:
     HAVE_PTY = False
 
@@ -295,6 +301,48 @@ class Stm32SerialUploadTest(unittest.TestCase):
         ym.REPLY_WAIT = 0.1
         error, _, _ = self.upload(silent=True)
         self.assertIn("neither RUI3 firmware nor the RUI3 bootloader", str(error))
+
+
+class RejectingPort(object):
+    """A port whose driver takes only 115200 baud, and reports any other rate
+    with `error`, the way pyserial passes it on."""
+
+    def __init__(self, error):
+        self.error = error
+        self.rate = None
+
+    @property
+    def baudrate(self):
+        return self.rate
+
+    @baudrate.setter
+    def baudrate(self, value):
+        if value != 115200:
+            raise self.error
+        self.rate = value
+
+
+@unittest.skipUnless(HAVE_SERIAL, "needs pyserial")
+class Stm32BaudrateTest(unittest.TestCase):
+    """The AT console search skips a rate the driver rejects. On macOS pyserial
+    sets rates above 230400 with an ioctl that a driver may refuse with ENOTTY
+    (a pseudo-terminal does) or EINVAL."""
+
+    def test_rate_the_driver_rejects_is_skipped(self):
+        for code in (errno.ENOTTY, errno.EINVAL):
+            port = RejectingPort(OSError(code, os.strerror(code)))
+            self.assertFalse(ym._set_baudrate(port, 921600))
+            self.assertTrue(ym._set_baudrate(port, 115200))
+            self.assertEqual(port.baudrate, 115200)
+
+    def test_pyserial_errors_are_skipped(self):
+        for error in (serial.SerialException("unsupported"), ValueError("Invalid baud rate")):
+            self.assertFalse(ym._set_baudrate(RejectingPort(error), 921600))
+
+    def test_other_os_errors_stop_the_search(self):
+        port = RejectingPort(OSError(errno.EIO, os.strerror(errno.EIO)))
+        with self.assertRaises(OSError):
+            ym._set_baudrate(port, 921600)
 
 
 if __name__ == "__main__":

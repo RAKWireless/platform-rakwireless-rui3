@@ -384,6 +384,10 @@ def make_package(hex_path, zip_path, key_file, sd_req, hw_version, app_version):
         for name, data in files:
             # Fixed timestamps, so the same firmware gives the same package.
             info = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
+            # ZipInfo records the host OS ("made by" MS-DOS on Windows, Unix
+            # elsewhere), so the package would differ by OS. Unix it is,
+            # which is also what the mode bits below need.
+            info.create_system = 3
             info.external_attr = 0o100644 << 16
             z.writestr(info, data)
     os.replace(tmp, zip_path)

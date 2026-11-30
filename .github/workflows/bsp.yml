@@ -75,8 +75,9 @@ jobs:
             tag=$INPUT_TAG
             revision=$INPUT_REVISION
           else
+            # A revision given alone repackages the pinned tag as that revision.
             tag=$pinned_tag
-            revision=$pinned_revision
+            revision=${INPUT_REVISION:-$pinned_revision}
           fi
           release=$(python tools/bsp.py release-name --tag "$tag" ${revision:+--revision "$revision"})
           if [ "$tag" = "$pinned_tag" ] && [ "$revision" = "$pinned_revision" ]; then pinned=true; else pinned=false; fi

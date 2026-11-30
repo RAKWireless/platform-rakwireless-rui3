@@ -6,9 +6,11 @@ It runs on Windows, macOS and Linux, in the account being tested: PlatformIO
 Core from its official installer, the platform from its archive or Git URL,
 and the examples copied out of the installed platform and built there. With
 --flash it also uploads to the connected boards and checks that each new
-image runs. Every upload build is stamped with a fresh SOURCE_DATE_EPOCH, so
-the answer the firmware must give to AT+BUILDTIME=? is known before the
-upload starts.
+image runs: the board must answer AT+BUILDTIME=? with the date and time the
+build stamped into its version.c. Every upload build gets a fresh
+SOURCE_DATE_EPOCH, which a platform that supports it stamps in UTC; releases
+without that support (v4.3.0) stamp the local time instead, and the report
+says which of the two happened.
 
     python hwtest.py facts                          # this machine, as the report records it
     python hwtest.py ports                          # serial ports, and which board answers on each
@@ -37,6 +39,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -61,7 +64,8 @@ FALLBACK_PROTOCOLS = {"rak3172": "ymodem", "rak4631": "nrfutil", "rak11720": "am
 BAUDRATE = 115200
 TAG_RE = re.compile(r"^v\d+\.\d+\.\d+")
 BUILDTIME_RE = re.compile(br"AT\+BUILDTIME=(\d{8}-\d{6})")
-VERSION_RE = re.compile(br"AT\+VER=(\S+)")
+# With echo on (ATE), the console repeats the query "AT+VER=?" before the answer.
+VERSION_RE = re.compile(br"AT\+VER=([^?\s]\S*)")
 # What the nRF52 uploader sends to restart RUI3 into its bootloader.
 AT_BOOT = (b"\r", b"\n", b"at\r\n", b"at+boot\r\n")
 # Set when the script runs itself again with PlatformIO's Python after
@@ -229,6 +233,28 @@ def expected_buildtime(epoch):
     return time.strftime("%Y%m%d-%H%M%S", time.gmtime(epoch))
 
 
+def version_c_path(project, env_name):
+    """The version.c the builder stamps for env_name, holding the build date and
+    time the firmware reports with AT+BUILDTIME=?."""
+    return os.path.join(project, ".pio", "build", env_name, "FrameworkRUI3Version", "version.c")
+
+
+_STAMP_RE = re.compile(r'^\s*#\s*define\s+BUILD_(DATE|TIME)\s+"(\d+)"', re.MULTILINE)
+
+
+def stamped_buildtime(path):
+    """The stamp in a built version.c, as AT+BUILDTIME=? gives it
+    ("20261130-101500"), or None when the file is missing or has no stamp."""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            found = dict(_STAMP_RE.findall(f.read()))
+    except OSError:
+        return None
+    if len(found.get("DATE", "")) == 8 and len(found.get("TIME", "")) == 6:
+        return "%s-%s" % (found["DATE"], found["TIME"])
+    return None
+
+
 # --- Running commands ----------------------------------------------------------
 
 def _echo(text):
@@ -237,6 +263,25 @@ def _echo(text):
     except UnicodeEncodeError:
         sys.stdout.write(text.encode("ascii", "replace").decode("ascii"))
     sys.stdout.flush()
+
+
+def kill_tree(proc):
+    """Stop proc and every process it started. PlatformIO builds and uploads
+    in child processes: killing only the one started here would leave them
+    running, holding the board's port and the output pipe, and the read loop
+    would wait for them however long they take."""
+    if IS_WINDOWS:
+        subprocess.call(["taskkill", "/T", "/F", "/PID", str(proc.pid)],
+                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    else:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)  # stream() gives it a session of its own
+        except OSError:
+            pass
+    try:
+        proc.kill()
+    except OSError:
+        pass
 
 
 def stream(cmd, log_path, env=None, timeout=None, echo=True):
@@ -252,7 +297,8 @@ def stream(cmd, log_path, env=None, timeout=None, echo=True):
         try:
             proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                     env=child_env, universal_newlines=True,
-                                    encoding="utf-8", errors="replace")
+                                    encoding="utf-8", errors="replace",
+                                    start_new_session=not IS_WINDOWS)
         except OSError as exc:
             log.write("cannot start: %s\n" % exc)
             if echo:
@@ -262,18 +308,23 @@ def stream(cmd, log_path, env=None, timeout=None, echo=True):
 
         def stop():
             stopped.append(True)
-            proc.kill()
+            kill_tree(proc)
 
         timer = threading.Timer(timeout, stop) if timeout else None
         if timer:
             timer.daemon = True
             timer.start()
-        with proc.stdout:
-            for line in proc.stdout:
-                lines.append(line)
-                log.write(line)
-                if echo:
-                    _echo(line)
+        try:
+            with proc.stdout:
+                for line in proc.stdout:
+                    lines.append(line)
+                    log.write(line)
+                    if echo:
+                        _echo(line)
+        except KeyboardInterrupt:
+            # In a session of their own, the children do not get the Ctrl+C.
+            kill_tree(proc)
+            raise
         code = proc.wait()
         if timer:
             timer.cancel()
@@ -738,14 +789,23 @@ def bootcheck(session, board, port, hwids, wait=15.0):
     if IS_WINDOWS:
         result["pnputil_after"] = pnputil_ports(session, "pnputil-after-at-boot-%s" % board)
     original = next((p for p in result["before"] if p["device"] == port), {})
-    loaders = matching_ports(last, hwids)
+    # The bootloader comes back on the board's own port or on a new one. A
+    # port with the same USB ids that was there before at+boot belongs to
+    # another board, and an upload to it would replace that board's firmware.
+    before = set(p["device"] for p in result["before"])
+    loaders = [p for p in matching_ports(last, hwids) if p["device"] == port or p["device"] not in before]
     result["bootloader_ports"] = [p["device"] for p in loaders]
+    loader = next((p for p in loaders if p["device"] == port), loaders[0] if len(loaders) == 1 else None)
+    result["bootloader_port"] = loader["device"] if loader else None
     if not loaders:
         result["summary"] = ("no port with the board's USB ids within %d s; on a virtual machine, "
                              "check that the USB device was passed through again" % wait)
         session.fail("%s: no bootloader port after at+boot" % board)
+    elif loader is None:
+        result["summary"] = ("%d new ports with the board's USB ids (%s): which one is this board's "
+                             "bootloader is unknown" % (len(loaders), ", ".join(result["bootloader_ports"])))
+        session.fail("%s: more than one new port after at+boot" % board)
     else:
-        loader = next((p for p in loaders if p["device"] == port), loaders[0])
         same_serial = loader["serial_number"] == original.get("serial_number", "")
         result["summary"] = "%s (application) -> %s (bootloader): %s; serial number %s" % (
             port, loader["device"], "same name" if loader["device"] == port else "NEW NAME",
@@ -762,12 +822,16 @@ def _event(start, kind, port):
 
 
 def upload_check(session, pio, project, board, port, hwids, autodetect):
-    """Upload a freshly stamped build and check that the board reports it."""
+    """Upload a fresh build and check that the board reports its build time."""
     mode = "autodetect" if autodetect else "upload_port"
     epoch = int(time.time())
     record = collections.OrderedDict([("board", board), ("mode", mode), ("port", port),
-                                      ("expected", expected_buildtime(epoch))])
+                                      ("expected", None), ("fixed_time", None)])
     env = dict(os.environ, SOURCE_DATE_EPOCH=str(epoch))
+    # The stamp an earlier build left must not stand in for this one's.
+    version_c = version_c_path(project, board)
+    if os.path.exists(version_c):
+        os.remove(version_c)
     cmd = [pio, "run", "-d", project, "-e", board, "-t", "upload"]
     if not autodetect:
         cmd += ["--upload-port", port]
@@ -777,15 +841,21 @@ def upload_check(session, pio, project, board, port, hwids, autodetect):
     record["exit"] = run.code
     record["seconds"] = round(run.seconds, 1)
     record["log"] = session.rel(run.log)
+    # A platform with SOURCE_DATE_EPOCH support stamps that moment in UTC, an
+    # older one (v4.3.0) the local time of the build. Either way the board
+    # must then report what this build stamped.
+    stamped = stamped_buildtime(version_c)
+    record["expected"] = stamped
+    record["fixed_time"] = stamped == expected_buildtime(epoch) if stamped else None
     back = port_after(port, hwids)
     record["port_after"] = back
     status = board_status(back, 20.0) if back else {"buildtime": None, "error": "port did not come back"}
     record["reported"] = status["buildtime"]
     record["error"] = status.get("error")
-    record["ok"] = run.code == 0 and status["buildtime"] == record["expected"]
+    record["ok"] = run.code == 0 and stamped is not None and status["buildtime"] == stamped
     if not record["ok"]:
         session.fail("%s upload (%s): exit %s, reported %s, expected %s"
-                     % (board, mode, run.code, status["buildtime"], record["expected"]))
+                     % (board, mode, run.code, status["buildtime"], stamped or "a stamp in version.c (none)"))
     return record
 
 
@@ -810,8 +880,17 @@ def occupied_check(session, pio, project, board, port):
     record["log"] = session.rel(run.log)
     record["last_lines"] = [line for line in run.output.splitlines() if line.strip()][-8:]
     record["buildtime_after"] = board_status(port, 20.0)["buildtime"]
+    # Only an uploader refused at the port passes. A timeout, a program that
+    # did not start or a build error says nothing about the held port.
+    refused = re.search(r"^Error: .*%s" % re.escape(port), run.output, re.MULTILINE)
+    record["refused_on_port"] = bool(refused)
     if run.code == 0:
         session.fail("%s: the upload succeeded although %s was held open" % (board, port))
+    elif run.code is None:
+        session.fail("%s: the upload with %s held open did not finish" % (board, port))
+    elif not refused:
+        session.fail("%s: the upload with %s held open failed without an error about the port"
+                     % (board, port))
     return record
 
 
@@ -1027,8 +1106,10 @@ def cmd_session(args, argv):
         if board_protocol(board, platform_dir) == "nrfutil" and not args.no_bootcheck:
             check = bootcheck(session, board, port, hwids, args.bootcheck_wait)
             bootchecks.append(check)
-            if check.get("bootloader_ports"):
-                port = check["bootloader_ports"][0] if port not in check["bootloader_ports"] else port
+            if check.get("bootloader_ports") and not check.get("bootloader_port"):
+                session.skip("%s uploads: after at+boot, more than one new port has its USB ids" % board)
+                continue
+            port = check.get("bootloader_port") or port
         record = upload_check(session, pio, flash_project, board, port, hwids, autodetect=False)
         uploads.append(record)
         port = record["port_after"] or port
@@ -1161,6 +1242,10 @@ def render_report(data):
                         u.get("auto_detected"), "OK" if u["ok"] else "**FAILED** (exit %s)" % u["exit"],
                         u["expected"], u["reported"] or u.get("error"), u["port_after"],
                         _duration(u["seconds"]), _link(u["log"])) for u in data["uploads"]]) + [""]
+        if any(u.get("fixed_time") is False for u in data["uploads"]):
+            out += ["The installed platform stamped the local time of each build, not SOURCE_DATE_EPOCH, "
+                    "as releases without SOURCE_DATE_EPOCH support (v4.3.0) do. The expected values are "
+                    "read from each build's version.c.", ""]
 
     occupied = data.get("occupied")
     if occupied:

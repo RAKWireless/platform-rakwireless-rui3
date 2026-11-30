@@ -161,23 +161,32 @@ def classify(only_a, only_b):
     return "**strings other than paths differ**"
 
 
-def compare(root):
-    """Returns (number of differing or missing images, Markdown report)."""
+def compare(root, expected=()):
+    """Returns (number of differing or missing images, Markdown report).
+
+    expected lists the runners that should have uploaded images. One without
+    an artifact (its job failed before the upload) is reported as missing,
+    with every image counted, rather than left out of the comparison.
+    """
     found = runners(root)
     if not found:
         return 1, "**No firmware artifacts found.**\n"
-    labels = list(found)
-    reference = REFERENCE_RUNNER if REFERENCE_RUNNER in found else labels[0]
+    absent = [label for label in expected if label not in found]
+    labels = list(found) + absent
+    reference = REFERENCE_RUNNER if REFERENCE_RUNNER in found else list(found)[0]
     per_runner = {label: set(images(path)) for label, path in found.items()}
+    per_runner.update((label, set()) for label in absent)
     all_images = sorted(set().union(*per_runner.values()))
+    if not all_images:
+        return 1, "**No firmware images in the artifacts of %s.**\n" % ", ".join(found)
 
     rows, details = [], []
     differing = 0
     for rel in all_images:
         digests = {}
         for label in labels:
-            path = os.path.join(found[label], *rel.split("/"))
-            digests[label] = sha256_of(path) if rel in per_runner[label] else None
+            in_runner = rel in per_runner[label]
+            digests[label] = sha256_of(os.path.join(found[label], *rel.split("/"))) if in_runner else None
         present = [d for d in digests.values() if d]
         same = len(present) == len(labels) and len(set(present)) == 1
         if not same:
@@ -208,9 +217,11 @@ def compare(root):
                 details.append("```")
 
     if differing:
-        status = "**%d of %d images differ between runners.**" % (differing, len(all_images))
+        status = "**%d of %d images differ between runners or are missing.**" % (differing, len(all_images))
     else:
         status = "**All %d images are identical on every runner.**" % len(all_images)
+    if absent:
+        status += "\n\n**No artifact from %s:** its build job stopped before uploading one." % ", ".join(absent)
     lines = [
         "## Firmware comparison",
         "",
@@ -234,13 +245,15 @@ def main(argv=None):
     p = sub.add_parser("compare", help="compare the collected images of several runners")
     p.add_argument("root", help="folder holding one firmware-<runner> folder per runner")
     p.add_argument("--strict", action="store_true", help="exit 1 if any image differs or is missing")
+    p.add_argument("--expect", default="", metavar="RUNNERS",
+                   help="comma-separated runners that should have an artifact; missing ones are reported")
     args = parser.parse_args(argv)
 
     if args.command == "collect":
         count = collect(args.out, args.examples)
         print("collected %d files into %s" % (count, args.out))
         return 0 if count else 1
-    differing, report = compare(args.root)
+    differing, report = compare(args.root, [r for r in args.expect.split(",") if r])
     sys.stdout.write(report)
     return 1 if (args.strict and differing) else 0
 

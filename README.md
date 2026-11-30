@@ -444,9 +444,10 @@ overrides both `dist/` and the release URLs.
 
 `tools/hwtest.py` runs a hardware session on one machine, on Windows, macOS or Linux. It installs
 PlatformIO Core and the platform as a user would, builds the examples, and with `--flash` uploads
-to every connected board. Each build is stamped with a known `SOURCE_DATE_EPOCH`, so the script
-can check that the board then reports that build time (`AT+BUILDTIME=?`). It writes a Markdown
-report:
+to every connected board. It reads the build time each upload build stamped into the firmware,
+and checks that the board then reports it (`AT+BUILDTIME=?`). The builds get a fresh
+`SOURCE_DATE_EPOCH`, which `v4.3.0` ignores; the report says which time was stamped. It writes a
+Markdown report:
 
 ```bash
 python tools/hwtest.py session --ref v4.3.0           # install, build, find the boards

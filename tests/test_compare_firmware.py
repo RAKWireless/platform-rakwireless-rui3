@@ -117,7 +117,7 @@ class CompareTest(TempDirTest):
         self.publish("windows-latest", {"system-info/rak3172/firmware.bin": other})
         differing, report = self.report()
         self.assertEqual(differing, 1)
-        self.assertIn("**1 of 1 images differ between runners.**", report)
+        self.assertIn("**1 of 1 images differ between runners or are missing.**", report)
         self.assertIn("### `system-info/rak3172/firmware.bin`: ubuntu-latest vs windows-latest "
                       "(only path strings differ)", report)
         self.assertIn("/home/runner/work/src/main.cpp", report)
@@ -148,6 +148,36 @@ class CompareTest(TempDirTest):
         differing, report = self.report()
         self.assertEqual(differing, 1)
         self.assertIn("| `system-info/rak11720/firmware_Nonsecure_OTA_Package_UART.bin` | missing | `", report)
+
+    def test_a_runner_without_an_artifact_is_reported(self):
+        self.same_everywhere({"system-info/rak3172/firmware.bin": APP})
+        differing, report = compare_firmware.compare(self.path("artifacts"),
+                                                     self.RUNNERS + ("macos-15-intel",))
+        self.assertEqual(differing, 1)
+        self.assertIn("**No artifact from macos-15-intel:**", report)
+        self.assertIn("| `system-info/rak3172/firmware.bin` | `", report)
+        self.assertIn("| missing | **no** |", report)
+        # Every expected runner present: nothing to report.
+        differing, report = compare_firmware.compare(self.path("artifacts"), self.RUNNERS)
+        self.assertEqual(differing, 0)
+        self.assertNotIn("No artifact", report)
+
+    def test_artifacts_without_images_fail(self):
+        self.same_everywhere({"system-info/rak3172/firmware.elf": b"not compared"})
+        differing, report = self.report()
+        self.assertEqual(differing, 1)
+        self.assertIn("**No firmware images in the artifacts of", report)
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(compare_firmware.main(["compare", self.path("artifacts"), "--strict"]), 1)
+
+    def test_expect_option(self):
+        self.same_everywhere({"system-info/rak3172/firmware.bin": APP})
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = compare_firmware.main(["compare", self.path("artifacts"), "--strict",
+                                          "--expect", "ubuntu-latest,macos-15-intel"])
+        self.assertEqual(code, 1)
+        self.assertIn("No artifact from macos-15-intel", out.getvalue())
 
     def test_strict_exit_code(self):
         self.same_everywhere({"system-info/rak3172/firmware.bin": APP})
