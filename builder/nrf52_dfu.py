@@ -18,7 +18,7 @@ command line in the BSP's own recipe. Only upload() needs a third-party module,
 pyserial, which PlatformIO itself depends on.
 
     python nrf52_dfu.py package --key-file private.key --sd-req 0x0100 app.hex app.zip
-    python nrf52_dfu.py upload --port /dev/ttyACM0 app.zip
+    python nrf52_dfu.py upload --port /dev/ttyACM0 [--hwid 1915:521F] app.zip
 """
 
 import argparse
@@ -33,6 +33,8 @@ import struct
 import sys
 import time
 import zipfile
+
+import rui3_serial
 
 
 class DfuError(Exception):
@@ -438,6 +440,8 @@ BAUDRATE = 115200
 CONNECT_DELAY = 3.0
 TIMEOUT = 30.0
 READ_TIMEOUT = 1.0
+# Seconds between two looks at the port list while the bootloader comes up.
+PORT_POLL = 0.5
 
 
 def slip_encode(data):
@@ -462,11 +466,92 @@ def _serial():
     return serial
 
 
-def _port_present(port):
-    serial = _serial()
-    if any(p.device == port for p in serial.tools.list_ports.comports()):
+def _open(port, deadline=None, **settings):
+    try:
+        return rui3_serial.open_port(port, deadline, **settings)
+    except rui3_serial.PortError as exc:
+        raise DfuError(str(exc))
+
+
+def usb_ids(hwids):
+    """{(vid, pid)} from PlatformIO's build.hwids ([["0x1915", "0x521F"]]) or
+    from "1915:521F" strings."""
+    ids = set()
+    for item in hwids or ():
+        vid, pid = item.split(":") if isinstance(item, str) else item
+        ids.add(tuple(v if isinstance(v, int) else int(v, 16) for v in (vid, pid)))
+    return ids
+
+
+def _present(port, ports, before):
+    if port in ports:
         return True
+    # A pyserial URL (spy://COM5?file=..., rfc2217://...) is not in the OS's
+    # port list, so its absence from it says nothing. Unless it was listed
+    # before the restart, it is taken as present, and open_port() tries it
+    # again until the deadline.
+    if "://" in port:
+        return port not in before
+    # pyserial lists only the kinds of devices it knows: any other device node
+    # (a pseudo-terminal, a renamed udev link) is looked up on the filesystem.
     return os.name != "nt" and os.path.exists(port)
+
+
+def _not_back(port, new, ids):
+    message = "%s did not come back after restarting into the bootloader" % port
+    if not new:
+        return message
+    if ids:
+        why = "none has the board's USB ids (%s)" % ", ".join(
+            "%04X:%04X" % i for i in sorted(ids))
+    else:
+        why = "the board's USB ids are not known"
+    return ("%s. New ports: %s; %s. If the bootloader is on one of them, set upload_port to it"
+            % (message, rui3_serial.describe_ports(new), why))
+
+
+def wait_for_bootloader_port(port, before, hwids=None, timeout=TIMEOUT):
+    """The port the DFU bootloader is on, after the board on `port` was told
+    to restart into it.
+
+    The board leaves the USB bus and comes back as the bootloader. RUI3's
+    bootloader and application present the same USB device, and on Windows 11
+    the bootloader was seen to come back under the application's COM name,
+    as it does on Linux. So `port` itself is returned whenever it is present,
+    from CONNECT_DELAY after the restart on (nrfutil's wait). If it is
+    missing then, the OS may have given the bootloader another name: the one
+    new port (missing from `before`, a snapshot() taken before the restart)
+    with the board's USB ids (`hwids`) is taken. A new port without those ids
+    is never taken, even if it is the only one: it can be any device plugged
+    in meanwhile, which must not receive firmware. Several new ports with the
+    board's ids, or none within `timeout`, are an error that lists the new
+    ports, so that the user can set upload_port.
+    """
+    ids = usb_ids(hwids)
+    start = time.time()
+    deadline = start + CONNECT_DELAY + timeout
+    while True:
+        ports = rui3_serial.snapshot()
+        settled = time.time() - start >= CONNECT_DELAY
+        new = dict((device, info) for device, info in ports.items() if device not in before)
+        if _present(port, ports, before):
+            if settled:
+                return port
+        elif settled:
+            matching = dict((device, info) for device, info in new.items()
+                            if tuple(info[:2]) in ids)
+            if len(matching) == 1:
+                return list(matching)[0]
+            if matching:
+                raise DfuError(
+                    "%s did not come back after restarting into the bootloader, and %d new ports "
+                    "have the board's USB ids: %s. Set upload_port to the bootloader's port"
+                    % (port, len(matching), rui3_serial.describe_ports(matching)))
+        if time.time() > deadline:
+            raise DfuError(_not_back(port, new, ids))
+        # The first look that can return comes right at CONNECT_DELAY.
+        time.sleep(PORT_POLL if settled else
+                   max(0.0, min(PORT_POLL, start + CONNECT_DELAY - time.time())))
 
 
 def enter_bootloader(port, log=print):
@@ -481,12 +566,12 @@ def enter_bootloader(port, log=print):
     serial = _serial()
     log("Requesting DFU mode on %s (at+boot)" % port)
     try:
-        with serial.Serial(port=port, baudrate=BAUDRATE, timeout=5) as ser:
+        with _open(port, baudrate=BAUDRATE, timeout=5) as ser:
             for chunk in (b"\r", b"\n", b"at\r\n", b"at+boot\r\n"):
                 ser.write(chunk)
             time.sleep(1)
     except (serial.SerialException, OSError) as exc:
-        raise DfuError("cannot open %s: %s" % (port, exc))
+        raise DfuError("serial error on %s: %s" % (port, exc))
 
 
 class SerialDfu(object):
@@ -615,27 +700,34 @@ def _progress_printer(log):
     return show
 
 
-def upload(zip_path, port, log=print, request_bootloader=True):
-    """Flash a DFU package through the RUI3 bootloader on a serial port."""
+def upload(zip_path, port, log=print, request_bootloader=True, hwids=None):
+    """Flash a DFU package through the RUI3 bootloader on a serial port.
+
+    hwids: the board's USB ids (PlatformIO's build.hwids, or "VID:PID"
+    strings), for finding the bootloader if it comes back under another port
+    name (see wait_for_bootloader_port).
+    """
     serial = _serial()
     images = read_package(zip_path)
     if not port:
         raise DfuError("no upload port (set upload_port in platformio.ini)")
+    before = rui3_serial.snapshot()
     if request_bootloader:
         enter_bootloader(port, log)
 
+    # The bootloader restarts after each image of a package with several, and
+    # may come back under another name each time.
     for kind, packet, image in images:
-        time.sleep(CONNECT_DELAY)
-        deadline = time.time() + TIMEOUT
-        while not _port_present(port):
-            if time.time() > deadline:
-                raise DfuError("%s did not come back after restarting into the bootloader" % port)
-            time.sleep(0.5)
+        found = wait_for_bootloader_port(port, before, hwids)
+        if found != port:
+            log("Bootloader on %s (was %s)" % (found, port))
+            port = found
+        before = rui3_serial.snapshot()
         log("Sending %s (%d bytes) to the bootloader on %s" % (kind, len(image), port))
         try:
             # rtscts as in nrfutil, which RAK's uploader runs with its defaults.
-            with serial.Serial(port=port, baudrate=BAUDRATE, rtscts=True,
-                               timeout=READ_TIMEOUT) as ser:
+            with _open(port, time.time() + TIMEOUT, baudrate=BAUDRATE, rtscts=True,
+                       timeout=READ_TIMEOUT) as ser:
                 dfu = SerialDfu(ser)
                 dfu.connect()
                 dfu.send_init_packet(packet)
@@ -643,6 +735,12 @@ def upload(zip_path, port, log=print, request_bootloader=True):
         except (serial.SerialException, OSError) as exc:
             raise DfuError("serial error on %s: %s" % (port, exc))
     log("Device programmed.")
+
+
+def _hwid(value):
+    if not re.match(r"^[0-9A-Fa-f]{1,4}:[0-9A-Fa-f]{1,4}$", value):
+        raise argparse.ArgumentTypeError("expected VID:PID in hexadecimal, e.g. 1915:521F")
+    return value
 
 
 def main(argv=None):
@@ -659,6 +757,9 @@ def main(argv=None):
     up.add_argument("--port", required=True)
     up.add_argument("--no-at-boot", action="store_true",
                     help="the board is already in the bootloader")
+    up.add_argument("--hwid", action="append", type=_hwid, default=[],
+                    help="the board's USB VID:PID (e.g. 1915:521F), to follow the bootloader "
+                         "to a new port if it comes back under another name; repeatable")
     up.add_argument("zip")
     args = parser.parse_args(argv)
     try:
@@ -667,7 +768,8 @@ def main(argv=None):
                          [int(x, 16) for x in args.sd_req.split(",")],
                          args.hw_version, args.application_version)
         elif args.command == "upload":
-            upload(args.zip, args.port, request_bootloader=not args.no_at_boot)
+            upload(args.zip, args.port, request_bootloader=not args.no_at_boot,
+                   hwids=args.hwid)
         else:
             parser.print_help()
             return 2

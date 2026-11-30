@@ -29,6 +29,20 @@ as `bsp-<upstream tag>` releases.
   boards, and checks each one reports the build time of the new image (`AT+BUILDTIME=?`). The
   result is a Markdown report.
 
+### Changed
+
+- Uploads say why a port could not be opened: held by another program such as a serial monitor,
+  not connected (with the list of ports present), or, on Linux, a missing group membership. A port
+  that refuses access is tried again for 2 seconds, since Windows lists a new port before it can
+  be opened.
+- nRF52840 uploads: if the bootloader comes back under another port name after `at+boot`, the
+  uploader follows it to the one new port with the board's USB ids, and never to a port without
+  them. `nrf52_dfu.py upload --hwid VID:PID` does the same outside PlatformIO.
+- Upload ports can be pyserial URLs, such as `spy://COM5` to show the traffic in the terminal or
+  `rfc2217://host:port` for a port shared over the network. PlatformIO reads a `?` in
+  `upload_port` as a wildcard, so URL options (`spy://COM5?file=trace.txt`) work only when the
+  uploader scripts are run by hand.
+
 ### Fixed
 
 - STM32WLE5 uploads: looking for the AT console's baud rate, the uploader now skips a rate the

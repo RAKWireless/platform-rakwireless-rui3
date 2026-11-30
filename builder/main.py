@@ -98,6 +98,11 @@ def serial_upload(module, error, check_version=False):
         # major version.
         if check_version and "--force" not in env.subst("$UPLOAD_FLAGS").split():
             options["expected_version"] = env.get("RUI3_VERSION")
+        # The nRF52 board leaves the USB bus to restart into its bootloader;
+        # should the bootloader come back under another port name, the
+        # uploader takes a new port only if it has the board's USB ids.
+        if module is nrf52_dfu:
+            options["hwids"] = board.get("build.hwids", [])
         try:
             module.upload(str(source[0]), env.subst("$UPLOAD_PORT"), **options)
         except error as exc:

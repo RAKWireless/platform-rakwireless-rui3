@@ -7,7 +7,11 @@ manifest, the image and the init packet are identical except the signature,
 whose nonce nrfutil picks at random. These tests pin that layout down without
 needing nrfutil or a BSP, and run the serial upload against a simulated
 bootloader that checks the init packet signature and the image hash the way
-the nRF5 SDK bootloader does.
+the nRF5 SDK bootloader does. Each upload test runs on an in-memory port
+(every OS), where the board leaves the port list on at+boot and comes back,
+and on a pseudo-terminal (POSIX only); on a host with both, the bootloader
+must hear the same on each. The bootloader's port is followed through
+scripted port lists too.
 
     python -m unittest discover -s tests
 """
@@ -22,11 +26,15 @@ import struct
 import sys
 import tempfile
 import threading
+import time
 import unittest
 import zipfile
 from unittest import mock
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "builder"))
+TESTS_DIR = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(os.path.dirname(TESTS_DIR), "builder"))
+sys.path.insert(0, TESTS_DIR)
+import fakeserial  # noqa: E402
 import nrf52_dfu as dfu  # noqa: E402
 
 try:
@@ -34,6 +42,9 @@ try:
     HAVE_PYSERIAL = True
 except ImportError:
     HAVE_PYSERIAL = False
+
+HAVE_PTY = HAVE_PYSERIAL and fakeserial.HAVE_PTY
+RAK4631 = {"vid": 0x1915, "pid": 0x521F}
 
 # RFC 6979, A.2.5 (P-256): private key and the signature of "sample" with SHA-256.
 RFC6979_KEY = int("C9AFA9D845BA75166B5C215767B1D6934E50C3DB36E89B127B8A622B120F6721", 16)
@@ -124,33 +135,72 @@ def decode_init_packet(dat):
     }
 
 
-class FakeBootloader(threading.Thread):
-    """Device side of the RUI3 serial update, on a pseudo-terminal."""
+OPCODES = {dfu.OP_CREATE: "create", dfu.OP_SET_PRN: "set PRN", dfu.OP_CRC: "CRC",
+           dfu.OP_EXECUTE: "execute", dfu.OP_SELECT: "select", dfu.OP_MTU: "MTU",
+           dfu.OP_WRITE: "write", dfu.OP_PING: "ping"}
 
-    def __init__(self, fd, public, mtu=131, reject_with=None):
+
+class FakeBootloader(threading.Thread):
+    """Device side of the RUI3 serial update.
+
+    On at+boot the board leaves the bus for `away` seconds and comes back as
+    the bootloader, under the name `renames[0]` if given; after each image
+    but the last one it restarts the same way, under the next name.
+    """
+
+    def __init__(self, link, public, mtu=131, reject_with=None, images=1, away=0.2,
+                 renames=()):
         super(FakeBootloader, self).__init__()
         self.daemon = True
-        self.fd, self.public, self.mtu, self.reject_with = fd, public, mtu, reject_with
-        self.events, self.error, self.done = [], None, False
+        self.link, self.public, self.mtu, self.reject_with = link, public, mtu, reject_with
+        self.images, self.away, self.renames = images, away, list(renames)
+        self.events, self.error, self.done, self.stop = [], None, False, False
+        self.recorder = fakeserial.Recorder()
         self.command, self.data, self.current = bytearray(), bytearray(), None
         self.object_start = self.object_size = 0
         self.init = None
 
+    @property
+    def heard(self):
+        return self.recorder.heard
+
+    def read_byte(self):
+        """(byte, baud) once one arrives; None once the test stops the board."""
+        while not self.stop:
+            data, baud = self.link.read(1, 0.05)
+            if data:
+                return bytearray(data)[0], baud
+        return None
+
     def send(self, payload):
-        os.write(self.fd, dfu.slip_encode(payload))
+        self.link.write(dfu.slip_encode(payload))
 
     def reply(self, opcode, payload=b""):
         self.send(bytearray((dfu.OP_RESPONSE, opcode, dfu.RES_SUCCESS)) + payload)
+
+    def restart(self):
+        """Leave the bus and come back, as the board does into the bootloader."""
+        self.link.unplug()
+        time.sleep(self.away)
+        self.link.plug(self.renames.pop(0) if self.renames else None)
 
     def run(self):
         try:
             seen = b""
             while not seen.endswith(b"at+boot\r\n"):
-                seen += os.read(self.fd, 1)
+                got = self.read_byte()
+                if got is None:
+                    return
+                seen += bytes(bytearray((got[0],)))
+                self.recorder.feed(bytes(bytearray((got[0],))), got[1])
             self.events.append("at+boot")
+            self.restart()
             frame, escaped = bytearray(), False
             while not self.done:
-                byte = bytearray(os.read(self.fd, 1))[0]
+                got = self.read_byte()
+                if got is None:
+                    return
+                byte, baud = got
                 if escaped:
                     frame.append({dfu.SLIP_ESC_END: dfu.SLIP_END, dfu.SLIP_ESC_ESC: dfu.SLIP_ESC}[byte])
                     escaped = False
@@ -158,6 +208,7 @@ class FakeBootloader(threading.Thread):
                     escaped = True
                 elif byte == dfu.SLIP_END:
                     if frame:
+                        self.recorder.event(OPCODES.get(frame[0], "0x%02X" % frame[0]), baud)
                         self.handle(bytes(frame))
                     frame = bytearray()
                 else:
@@ -209,7 +260,15 @@ class FakeBootloader(threading.Thread):
             if self.current == dfu.OBJ_DATA and len(self.data) == self.init["app_size"]:
                 assert hashlib.sha256(bytes(self.data)).digest() == self.init["hash"], "image hash mismatch"
                 self.events.append("image %d bytes" % len(self.data))
-                self.done = True
+                self.images -= 1
+                if not self.images:
+                    self.done = True
+                    return
+                # Activates the image and restarts, once the uploader has had
+                # time to read the answer.
+                self.command, self.data, self.init = bytearray(), bytearray(), None
+                time.sleep(0.3)
+                self.restart()
 
 
 class Nrf52DfuTest(unittest.TestCase):
@@ -294,41 +353,273 @@ class Nrf52DfuTest(unittest.TestCase):
         with self.assertRaises(dfu.DfuError):
             dfu.package_options(recipe[:3] + recipe[5:])  # no --hw-version
 
-    @unittest.skipUnless(HAVE_PYSERIAL and hasattr(os, "openpty"), "needs pyserial and a POSIX pty")
-    def test_serial_upload(self):
-        path = self.package()
-        for mtu in (131, 64):
-            master, slave = os.openpty()
-            try:
-                boot = FakeBootloader(master, self.public, mtu)
-                boot.start()
-                saved, dfu.CONNECT_DELAY = dfu.CONNECT_DELAY, 0.1
-                try:
-                    dfu.upload(path, os.ttyname(slave), log=lambda _: None)
-                finally:
-                    dfu.CONNECT_DELAY = saved
-                boot.join(2)
-                self.assertIsNone(boot.error)
-                self.assertEqual(boot.events, ["at+boot", "init packet",
-                                               "image %d bytes" % len(dfu.application_image(self.hex_path))])
-            finally:
-                os.close(slave)
-                os.close(master)
 
-    @unittest.skipUnless(HAVE_PYSERIAL and hasattr(os, "openpty"), "needs pyserial and a POSIX pty")
-    def test_serial_upload_rejected(self):
-        master, slave = os.openpty()
+class Nrf52Uploads(fakeserial.LinkVariants):
+    """The upload tests; a subclass picks the link they run on."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp)
+        self.key_path = os.path.join(self.tmp, "private.key")
+        with open(self.key_path, "w") as f:
+            f.write(sec1_pem(RFC6979_KEY))
+        self.public = dfu._scalar_mult(RFC6979_KEY, dfu._G)
+        # The image of Nrf52DfuTest: 0x1008 bytes, so two data objects.
+        self.hex_path = os.path.join(self.tmp, "firmware.hex")
+        app = bytes(bytearray(range(256))) * 9 + b"\x01\x02\x03"
+        with open(self.hex_path, "w") as f:
+            f.write(hex_records({0x0: b"\xaa" * 32, 0x26000: app, 0x27000: b"\x55" * 6,
+                                 0x10001014: b"\x00\xf0\x0f\x00"}))
+        self.zip_path = os.path.join(self.tmp, "firmware.zip")
+        dfu.make_package(self.hex_path, self.zip_path, self.key_path, [0x0100], 52, 1)
+        self.image_size = len(dfu.application_image(self.hex_path))
+        self.assertGreater(self.image_size, 4096)
+        for name, value in (("CONNECT_DELAY", 0.1), ("PORT_POLL", 0.05)):
+            patcher = mock.patch.object(dfu, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        # The port list holds the in-memory ports only, never the host's.
+        patcher = mock.patch("serial.tools.list_ports.comports", fakeserial.comports)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def run_upload(self, link, board_options, zip_path=None, hwids=(("0x1915", "0x521F"),)):
+        boot = FakeBootloader(link, self.public, **board_options)
+        boot.start()
+        lines, error = [], None
         try:
-            FakeBootloader(master, self.public, reject_with=0x05).start()
-            saved, dfu.CONNECT_DELAY = dfu.CONNECT_DELAY, 0.1
-            try:
-                with self.assertRaisesRegex(dfu.DfuError, "refuses downgrades"):
-                    dfu.upload(self.package(), os.ttyname(slave), log=lambda _: None)
-            finally:
-                dfu.CONNECT_DELAY = saved
+            dfu.upload(zip_path or self.zip_path, link.port, log=lines.append, hwids=hwids)
+        except dfu.DfuError as exc:
+            error = exc
         finally:
-            os.close(slave)
-            os.close(master)
+            if error is None:
+                boot.join(2)  # the bootloader records the image after its last answer
+            boot.stop = True
+            boot.join(2)
+            link.close()
+        self.assertIsNone(boot.error)
+        return error, boot, lines
+
+    def upload(self, **board_options):
+        error, boot, lines = self.run_upload(self.make_link(**RAK4631), board_options)
+        self.record(boot.heard, lambda: self.run_upload(
+            self.make_link(memory=True, **RAK4631), board_options)[1].heard)
+        return error, boot, lines
+
+    def test_serial_upload(self):
+        for mtu in (131, 64):
+            error, boot, lines = self.upload(mtu=mtu)
+            self.assertIsNone(error)
+            self.assertEqual(boot.events, ["at+boot", "init packet", "image %d bytes" % self.image_size])
+            self.assertIn("Device programmed.", lines)
+            self.assertFalse([line for line in lines if line.startswith("Bootloader on")])
+            heard = [what for what, _ in boot.heard]
+            self.assertEqual(heard[:7], ["at", "at+boot", "ping", "set PRN", "MTU", "select", "create"])
+            self.assertEqual(heard[-1], "execute")
+            self.assertEqual(set(baud for _, baud in boot.heard), {dfu.BAUDRATE})
+
+    def test_serial_upload_rejected(self):
+        error, _, _ = self.upload(reject_with=0x05)
+        self.assertRegex(str(error), "refuses downgrades")
+
+
+@unittest.skipUnless(HAVE_PYSERIAL, "needs pyserial")
+class Nrf52UploadMemoryTest(Nrf52Uploads, unittest.TestCase):
+    memory = True
+
+    def test_bootloader_on_another_port(self):
+        # The board leaves COM5 on at+boot, and the bootloader comes back as
+        # COM7 with the same USB ids.
+        error, boot, lines = self.run_upload(self.make_link(**RAK4631), {"renames": ["COM7"]})
+        self.assertIsNone(error)
+        self.assertEqual(boot.events, ["at+boot", "init packet", "image %d bytes" % self.image_size])
+        self.assertIn("Bootloader on fake://COM7 (was fake://COM5)", lines)
+        self.assertIn("Sending application (%d bytes) to the bootloader on fake://COM7"
+                      % self.image_size, lines)
+
+    def test_port_followed_across_images(self):
+        # Two images: the bootloader restarts after the first, and comes back
+        # under a new name each time. After the first image it leaves the bus
+        # 0.3 s after its last answer and is back 0.2 s later, both well
+        # before the uploader looks.
+        patcher = mock.patch.object(dfu, "CONNECT_DELAY", 1.0)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        with zipfile.ZipFile(self.zip_path) as z:
+            dat, image = z.read("firmware.dat"), z.read("firmware.bin")
+        zip_path = os.path.join(self.tmp, "two.zip")
+        with zipfile.ZipFile(zip_path, "w") as z:
+            z.writestr("manifest.json", json.dumps({"manifest": {
+                "softdevice": {"bin_file": "sd.bin", "dat_file": "sd.dat"},
+                "application": {"bin_file": "app.bin", "dat_file": "app.dat"}}}))
+            for name, data in (("sd.dat", dat), ("sd.bin", image), ("app.dat", dat), ("app.bin", image)):
+                z.writestr(name, data)
+        error, boot, lines = self.run_upload(self.make_link(**RAK4631),
+                                             {"images": 2, "renames": ["COM7", "COM8"]},
+                                             zip_path=zip_path)
+        self.assertIsNone(error)
+        self.assertEqual(boot.events, ["at+boot", "init packet", "image %d bytes" % self.image_size,
+                                       "init packet", "image %d bytes" % self.image_size])
+        self.assertEqual([line for line in lines if line.startswith(("Bootloader", "Sending"))], [
+            "Bootloader on fake://COM7 (was fake://COM5)",
+            "Sending softdevice (%d bytes) to the bootloader on fake://COM7" % self.image_size,
+            "Bootloader on fake://COM8 (was fake://COM7)",
+            "Sending application (%d bytes) to the bootloader on fake://COM8" % self.image_size])
+
+    def test_port_held_by_another_program(self):
+        # The in-memory port refuses a second open, as Windows does.
+        link = self.make_link(**RAK4631)
+        monitor = serial.serial_for_url(link.port)
+        with mock.patch.object(dfu.rui3_serial, "ACCESS_GRACE", 0.3):
+            try:
+                error, boot, _ = self.run_upload(link, {})
+            finally:
+                monitor.close()
+        self.assertIn("another program, such as a serial monitor, may be holding it", str(error))
+        self.assertEqual(boot.events, [])
+
+    def test_bootloader_port_busy_for_a_moment(self):
+        # Windows lists a port before it can be opened: the first opens of
+        # the bootloader's port are refused, then it opens.
+        link = self.make_link(**RAK4631)
+        refused = serial.SerialException(
+            "could not open port 'fake://COM5': PermissionError(13, 'Access is denied.', None, 5)")
+        boot = FakeBootloader(link, self.public)
+        real_plug = link.plug
+
+        def plug(name=None):
+            link.open_errors.extend([refused, refused])
+            real_plug(name)
+        link.plug = plug
+        boot.start()
+        try:
+            dfu.upload(self.zip_path, link.port, log=lambda _: None, hwids=["1915:521F"])
+        finally:
+            boot.stop = True
+            boot.join(2)
+            link.close()
+        self.assertIsNone(boot.error)
+        self.assertEqual(boot.events, ["at+boot", "init packet", "image %d bytes" % self.image_size])
+        self.assertEqual(link.open_errors, [])
+
+
+@unittest.skipUnless(HAVE_PTY, "needs pyserial and a POSIX pty")
+class Nrf52UploadPtyTest(Nrf52Uploads, unittest.TestCase):
+    memory = False
+
+
+def listing(*ports):
+    """A comports() result: (device, (vid, pid)) or a bare device name."""
+    out = []
+    for port in ports:
+        device, ids = port if isinstance(port, tuple) else (port, (None, None))
+        out.append(fakeserial.port_info(device, ids[0], ids[1]))
+    return out
+
+
+@unittest.skipUnless(HAVE_PYSERIAL, "needs pyserial")
+class Nrf52PortTrackingTest(unittest.TestCase):
+    """wait_for_bootloader_port() with scripted port lists: each look at the
+    ports takes the next list, and the last one stays."""
+
+    APP = ("COM5", (0x1915, 0x521F))
+    BOOT = ("COM7", (0x1915, 0x521F))
+    OTHER_BOOT = ("COM8", (0x1915, 0x521F))
+    ADAPTER = ("COM9", (0x1A86, 0x7523))
+
+    def setUp(self):
+        for name, value in (("CONNECT_DELAY", 0.05), ("PORT_POLL", 0.01)):
+            patcher = mock.patch.object(dfu, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def wait(self, *listings, **options):
+        script = list(listings)
+        looks = []
+
+        def comports():
+            looks.append(time.time())
+            return script.pop(0) if len(script) > 1 else script[0]
+        before = dict((p.device, (p.vid, p.pid, p.serial_number)) for p in listing(self.APP))
+        with mock.patch("serial.tools.list_ports.comports", comports):
+            start = time.time()
+            try:
+                return dfu.wait_for_bootloader_port(
+                    "COM5", before, options.get("hwids", [["0x1915", "0x521F"]]),
+                    timeout=options.get("timeout", 0.3))
+            finally:
+                self.elapsed = time.time() - start
+                self.looks = len(looks)
+
+    def test_same_name(self):
+        # Right after CONNECT_DELAY, far from the timeout.
+        self.assertEqual(self.wait(listing(self.APP), timeout=5), "COM5")
+        self.assertLess(self.elapsed, 1)
+
+    def test_disconnect_then_reconnect(self):
+        self.assertEqual(self.wait(listing(self.APP), listing(), listing(), listing(), listing(),
+                                   listing(), listing(), listing(), listing(self.APP), timeout=5),
+                         "COM5")
+        self.assertGreaterEqual(self.looks, 9)
+
+    def test_same_name_wins_over_a_new_matching_port(self):
+        self.assertEqual(self.wait(listing(self.APP, self.BOOT)), "COM5")
+
+    def test_new_name_with_the_board_ids(self):
+        self.assertEqual(self.wait(listing(), listing(self.BOOT)), "COM7")
+        self.assertEqual(self.wait(listing(), listing(self.BOOT), hwids=["1915:521F"]), "COM7")
+
+    def test_two_new_ports_one_matching(self):
+        self.assertEqual(self.wait(listing(), listing(self.ADAPTER, self.BOOT)), "COM7")
+
+    def test_unrelated_new_port_is_never_chosen(self):
+        with self.assertRaises(dfu.DfuError) as caught:
+            self.wait(listing(), listing(self.ADAPTER))
+        self.assertEqual(str(caught.exception),
+                         "COM5 did not come back after restarting into the bootloader. New ports: "
+                         "COM9 (1A86:7523); none has the board's USB ids (1915:521F). If the "
+                         "bootloader is on one of them, set upload_port to it")
+
+    def test_new_port_without_known_ids(self):
+        with self.assertRaisesRegex(dfu.DfuError, r"New ports: COM7 \(1915:521F\); the board's USB "
+                                                  r"ids are not known"):
+            self.wait(listing(), listing(self.BOOT), hwids=None)
+
+    def test_two_matching_ports(self):
+        with self.assertRaises(dfu.DfuError) as caught:
+            self.wait(listing(), listing(self.BOOT, self.OTHER_BOOT, self.ADAPTER), timeout=5)
+        self.assertEqual(str(caught.exception),
+                         "COM5 did not come back after restarting into the bootloader, and 2 new "
+                         "ports have the board's USB ids: COM7 (1915:521F), COM8 (1915:521F). Set "
+                         "upload_port to the bootloader's port")
+        self.assertLess(self.elapsed, 1)
+
+    def test_timeout(self):
+        with self.assertRaises(dfu.DfuError) as caught:
+            self.wait(listing())
+        self.assertEqual(str(caught.exception),
+                         "COM5 did not come back after restarting into the bootloader")
+        self.assertGreaterEqual(self.elapsed, dfu.CONNECT_DELAY + 0.3)
+
+    def test_url_is_taken_as_given(self):
+        # A pyserial URL is not in the OS's port list: open_port() waits for it.
+        with mock.patch("serial.tools.list_ports.comports", lambda: []):
+            self.assertEqual(dfu.wait_for_bootloader_port("spy://COM5?file=log.txt", {}, None),
+                             "spy://COM5?file=log.txt")
+
+    def test_usb_ids(self):
+        self.assertEqual(dfu.usb_ids([["0x1915", "0x521F"], "1A86:7523", (0x239A, 0x8029)]),
+                         {(0x1915, 0x521F), (0x1A86, 0x7523), (0x239A, 0x8029)})
+        self.assertEqual(dfu.usb_ids(None), set())
+
+    def test_cli_hwid(self):
+        with mock.patch.object(dfu, "upload") as upload:
+            self.assertEqual(dfu.main(["upload", "--port", "COM5", "--hwid", "1915:521F",
+                                       "--hwid", "239A:8029", "app.zip"]), 0)
+        upload.assert_called_once_with("app.zip", "COM5", request_bootloader=True,
+                                       hwids=["1915:521F", "239A:8029"])
+        with mock.patch("sys.stderr"), self.assertRaises(SystemExit):
+            dfu.main(["upload", "--port", "COM5", "--hwid", "1915", "app.zip"])
 
 
 if __name__ == "__main__":

@@ -5,31 +5,38 @@ The OTA package was checked byte for byte against the BSP's
 ota_binary_converter.py, both as the RUI3 recipe runs it and with every
 option it has. These tests pin the layout down without the BSP, read the
 settings from recipes shaped like platform.txt's, and run the serial upload
-against a simulated RUI3 Apollo3 board on a pseudo-terminal: the firmware,
-which restarts into the bootloader on AT+BOOT, and the bootloader, which
-checks the CRC of every request and the image CRC of the package header.
+against a simulated RUI3 Apollo3 board: the firmware, which restarts into the
+bootloader on AT+BOOT, and the bootloader, which checks the CRC of every
+request and the image CRC of the package header. Each upload test runs on an
+in-memory port (every OS) and on a pseudo-terminal (POSIX only), and on a
+host with both the board must hear the same on each.
 
     python -m unittest discover -s tests
 """
 
 import binascii
 import os
-import select
 import shutil
 import struct
 import sys
 import tempfile
 import threading
 import unittest
+from unittest import mock
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "builder"))
+TESTS_DIR = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(os.path.dirname(TESTS_DIR), "builder"))
+sys.path.insert(0, TESTS_DIR)
 import apollo3_ota as ota  # noqa: E402
+import fakeserial  # noqa: E402
 
 try:
     import serial  # noqa: F401
-    HAVE_PTY = hasattr(os, "openpty")
+    HAVE_SERIAL = True
 except ImportError:
-    HAVE_PTY = False
+    HAVE_SERIAL = False
+
+HAVE_PTY = HAVE_SERIAL and fakeserial.HAVE_PTY
 
 
 def reference_crc(data):
@@ -110,36 +117,42 @@ class Apollo3PackageTest(unittest.TestCase):
             ota.package_options(None, recipes, APP)
 
 
+REQUESTS = {ota.FW_HEADER: "FW_HEADER", ota.FW_DATA: "FW_DATA", ota.FW_VERIFY: "FW_VERIFY",
+            ota.FW_RESET: "FW_RESET"}
+
+
 class FakeApollo3Board(threading.Thread):
-    def __init__(self, fd, in_bootloader=False, status=None, silent=False):
+    def __init__(self, link, in_bootloader=False, status=None, silent=False):
         super().__init__(daemon=True)
-        self.fd = fd
+        self.link = link
         self.state = "bootloader" if in_bootloader else "firmware"
         self.status = status or {}  # command -> status to answer with
         self.silent = silent
         self.stop = False
         self.error = None
         self.log = []
+        self.recorder = fakeserial.Recorder()
         self.header = None
         self.image = bytearray()
 
+    @property
+    def heard(self):
+        return self.recorder.heard
+
     def read_exact(self, size, timeout=0.5):
-        out = bytearray()
+        """(data, baud rate of its first byte), or (None, None) on a timeout."""
+        out, first_baud = bytearray(), None
         while len(out) < size:
-            ready, _, _ = select.select([self.fd], [], [], timeout)
-            if not ready:
-                return None
-            try:
-                data = os.read(self.fd, size - len(out))
-            except OSError:
-                return None
+            data, baud = self.link.read(size - len(out), timeout)
             if not data:
-                return None
+                return None, None
+            if first_baud is None:
+                first_baud = baud
             out += data
-        return bytes(out)
+        return bytes(out), first_baud
 
     def send(self, data):
-        os.write(self.fd, bytes(data))
+        self.link.write(bytes(data))
 
     def run(self):
         try:
@@ -148,9 +161,10 @@ class FakeApollo3Board(threading.Thread):
                 if self.state == "update":
                     self.serve()
                     continue
-                byte = self.read_exact(1, 0.05)
+                byte, baud = self.read_exact(1, 0.05)
                 if byte is None or self.silent:
                     continue
+                self.recorder.feed(byte, baud)
                 if byte in (b"\r", b"\n"):
                     if line:
                         self.command(bytes(line).upper())
@@ -177,14 +191,17 @@ class FakeApollo3Board(threading.Thread):
         return status
 
     def serve(self):
-        first = self.read_exact(1)
+        first, baud = self.read_exact(1)
         if first is None or first in (b"\r", b"\n"):
+            if first:
+                self.recorder.feed(first, baud)
             return  # the line ending of AT+UPDATE
-        rest = self.read_exact(2)
+        rest, _ = self.read_exact(2)
         length, command = struct.unpack("<HB", first + rest)
-        body = self.read_exact(length)
+        body, _ = self.read_exact(length)
         payload, crc = body[:-4], struct.unpack("<I", body[-4:])[0]
         assert crc == binascii.crc32(payload) & 0xFFFFFFFF, "request CRC"
+        self.recorder.event(REQUESTS.get(command, "command %d" % command), baud)
         if command == ota.FW_HEADER:
             assert len(payload) == 48
             self.header = payload
@@ -206,8 +223,9 @@ class FakeApollo3Board(threading.Thread):
             self.state = "done"
 
 
-@unittest.skipUnless(HAVE_PTY, "needs pyserial and a POSIX pty")
-class Apollo3SerialUploadTest(unittest.TestCase):
+class Apollo3Uploads(fakeserial.LinkVariants):
+    """The upload tests; a subclass picks the link they run on."""
+
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
         self.package = ota.package_bytes(os.urandom(1500), 0x14000)  # 3 data frames
@@ -216,27 +234,35 @@ class Apollo3SerialUploadTest(unittest.TestCase):
             f.write(self.package)
         self.saved = ota.COMMAND_WAIT, ota.TIMEOUT
         ota.COMMAND_WAIT, ota.TIMEOUT = 0.1, 2.0
+        # Nothing looks at the host's real ports.
+        patcher = mock.patch("serial.tools.list_ports.comports", fakeserial.comports)
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def tearDown(self):
         ota.COMMAND_WAIT, ota.TIMEOUT = self.saved
         shutil.rmtree(self.tmp)
 
-    def upload(self, **board_options):
-        master, slave = os.openpty()
-        board = FakeApollo3Board(master, **board_options)
+    def run_upload(self, link, board_options):
+        board = FakeApollo3Board(link, **board_options)
         board.start()
         lines = []
         try:
-            ota.upload(self.path, os.ttyname(slave), log=lines.append)
+            ota.upload(self.path, link.port, log=lines.append)
             error = None
         except ota.OtaError as exc:
             error = exc
         finally:
             board.stop = True
             board.join(3)
-            os.close(slave)
-            os.close(master)
+            link.close()
         self.assertIsNone(board.error)
+        return error, board, lines
+
+    def upload(self, **board_options):
+        error, board, lines = self.run_upload(self.make_link(), board_options)
+        self.record(board.heard, lambda: self.run_upload(
+            self.make_link(memory=True), board_options)[1].heard)
         return error, board, lines
 
     def test_upload(self):
@@ -247,6 +273,9 @@ class Apollo3SerialUploadTest(unittest.TestCase):
         self.assertEqual(board.log, ["AT+BOOT in firmware", "AT+BOOT in bootloader",
                                      "AT+UPDATE in bootloader", "verified"])
         self.assertIn("Device programmed.", lines)
+        self.assertEqual(board.heard, [(what, 115200) for what in (
+            "AT+BOOT", "AT+BOOT", "AT+UPDATE", "FW_HEADER", "FW_DATA", "FW_DATA", "FW_DATA",
+            "FW_VERIFY", "FW_RESET")])
 
     def test_upload_rejected(self):
         error, _, _ = self.upload(status={ota.FW_HEADER: 5})
@@ -255,6 +284,29 @@ class Apollo3SerialUploadTest(unittest.TestCase):
     def test_no_board(self):
         error, _, _ = self.upload(silent=True)
         self.assertIn("no answer from the bootloader", str(error))
+
+
+@unittest.skipUnless(HAVE_SERIAL, "needs pyserial")
+class Apollo3UploadMemoryTest(Apollo3Uploads, unittest.TestCase):
+    memory = True
+
+    def test_port_held_by_another_program(self):
+        # The in-memory port refuses a second open, as Windows does.
+        saved, ota.rui3_serial.ACCESS_GRACE = ota.rui3_serial.ACCESS_GRACE, 0.3
+        link = self.make_link()
+        monitor = serial.serial_for_url(link.port)
+        try:
+            error, board, _ = self.run_upload(link, {})
+        finally:
+            ota.rui3_serial.ACCESS_GRACE = saved
+            monitor.close()
+        self.assertIn("another program, such as a serial monitor, may be holding it", str(error))
+        self.assertEqual(board.heard, [])
+
+
+@unittest.skipUnless(HAVE_PTY, "needs pyserial and a POSIX pty")
+class Apollo3UploadPtyTest(Apollo3Uploads, unittest.TestCase):
+    memory = False
 
 
 if __name__ == "__main__":
