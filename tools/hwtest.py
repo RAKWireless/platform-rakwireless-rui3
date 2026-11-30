@@ -611,19 +611,46 @@ def driver_hint(device, system=sys.platform):
     return ""
 
 
+# pnputil prints its labels in the Windows display language ("Instance ID",
+# "Id. de instancia", ...), but always prints the fields in this order.
+PNPUTIL_FIELDS = ("Instance ID", "Device Description", "Class Name", "Class GUID",
+                  "Manufacturer Name", "Status", "Driver Name")
+_INSTANCE_ID_RE = re.compile(r"^[A-Za-z0-9_]+\\\S")
+
+
 def parse_pnputil(text):
-    """Device records from `pnputil /enum-devices` output, one dict per device."""
-    devices, current = [], None
+    """Device records from `pnputil /enum-devices` output, one dict per device,
+    keyed by the English labels whatever the display language.
+
+    A record starts at a line whose value is a device instance id
+    (ENUMERATOR\\...) and ends at a blank line. English labels name their own
+    field; others are named by position, and past Status only an .inf file is
+    taken for the driver (a problem device lists its problem code first).
+    """
+    devices, current, position = [], None, 0
     for line in text.splitlines():
+        if not line.strip():
+            current = None
+            continue
         key, sep, value = line.partition(":")
         if not sep:
             continue
         key, value = key.strip(), value.strip()
-        if key == "Instance ID":
-            current = collections.OrderedDict()
+        if current is None:
+            if not _INSTANCE_ID_RE.match(value):
+                continue  # the title line, or anything before the first record
+            current, position = collections.OrderedDict(), 0
             devices.append(current)
-        if current is not None and key:
-            current[key] = value
+        if key in PNPUTIL_FIELDS:
+            name = key
+        elif position < PNPUTIL_FIELDS.index("Driver Name"):
+            name = PNPUTIL_FIELDS[position]
+        elif value.lower().endswith(".inf"):
+            name = "Driver Name"
+        else:
+            name = key
+        current[name] = value
+        position += 1
     return devices
 
 
