@@ -36,17 +36,25 @@ jobs:
     name: Check the tag
     runs-on: ubuntu-latest
     steps:
+      # The script comes from this workflow's own commit, and the files it
+      # checks from the tag, in tagged/. A tag made before the script (v4.3.0)
+      # can then be checked too. On a tag push both are the same commit. The
+      # full history is for the "tag is on master" check.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
       - uses: actions/checkout@v7
         with:
           ref: refs/tags/${{ env.TAG }}
-          fetch-depth: 0
+          path: tagged
 
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
       - name: Version, master, CHANGELOG and public BSP files
-        run: python .github/scripts/release_check.py check --tag "$TAG" --notes "$RUNNER_TEMP/notes.md"
+        run: python .github/scripts/release_check.py check --tag "$TAG" --root tagged --notes "$RUNNER_TEMP/notes.md"
 
       - uses: actions/upload-artifact@v7
         with:
@@ -67,11 +75,16 @@ jobs:
       run:
         shell: bash
     steps:
-      # Only the examples come from the checkout; the platform is installed
-      # from the tag on GitHub, as users install it.
+      # The setup action comes from this workflow's own commit, and only the
+      # examples from the tag (as in the check job). The platform itself is
+      # installed from the tag on GitHub, as users install it.
+      - uses: actions/checkout@v7
+
       - uses: actions/checkout@v7
         with:
           ref: refs/tags/${{ env.TAG }}
+          path: tagged
+          sparse-checkout: examples
 
       - uses: ./.github/actions/setup-pio
         with:
@@ -91,7 +104,7 @@ jobs:
           fi
           mkdir -p "$RUNNER_TEMP/examples"
           for example in system-info lorawan-otaa; do
-            cp -R "examples/$example" "$RUNNER_TEMP/examples/$example"
+            cp -R "tagged/examples/$example" "$RUNNER_TEMP/examples/$example"
             ini="$RUNNER_TEMP/examples/$example/platformio.ini"
             sed -e "s|^platform *=.*|platform = $spec|" "$ini" > "$ini.new"
             mv "$ini.new" "$ini"
