@@ -1,14 +1,18 @@
 """
 Tests for builder/stm32_ymodem.py.
 
-The serial upload runs against a simulated RUI3 STM32WLE board on a
-pseudo-terminal: the firmware (an AT console at a given baud rate, or a sketch
-that uses the port for its own data) and the RUI3 bootloader, whose YMODEM
-receiver follows ST's IAP implementation (a 'C' whenever it has waited for a
-block, ACK then 'C' for the header, ACK for EOT). Bytes sent at a baud rate the
-listening side does not use are dropped, so the baud rate search is tested
-too. Like the real bootloader, which reads the UART only between replies, the
-simulated one loses what arrives while it is still sending an answer.
+The serial upload runs against a simulated RUI3 STM32WLE board: the firmware
+(an AT console at a given baud rate, or a sketch that uses the port for its
+own data) and the RUI3 bootloader, whose YMODEM receiver follows ST's IAP
+implementation (a 'C' whenever it has waited for a block, ACK then 'C' for
+the header, ACK for EOT). Bytes sent at a baud rate the listening side does
+not use are dropped, so the baud rate search is tested too. Like the real
+bootloader, which reads the UART only between replies, the simulated one
+loses what arrives while it is still sending an answer.
+
+Each upload test runs twice: on an in-memory port (every OS) and on a
+pseudo-terminal (POSIX only), and on a host with both the board must hear the
+same commands at the same rates on each.
 
     python -m unittest discover -s tests
 """
@@ -16,7 +20,6 @@ simulated one loses what arrives while it is still sending an answer.
 import binascii
 import errno
 import os
-import select
 import shutil
 import struct
 import sys
@@ -24,8 +27,12 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "builder"))
+TESTS_DIR = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(os.path.dirname(TESTS_DIR), "builder"))
+sys.path.insert(0, TESTS_DIR)
+import fakeserial  # noqa: E402
 import stm32_ymodem as ym  # noqa: E402
 
 try:
@@ -34,11 +41,7 @@ try:
 except ImportError:
     HAVE_SERIAL = False
 
-try:
-    import termios
-    HAVE_PTY = HAVE_SERIAL and hasattr(os, "openpty")
-except ImportError:
-    HAVE_PTY = False
+HAVE_PTY = HAVE_SERIAL and fakeserial.HAVE_PTY
 
 SOH, STX, EOT, ACK, NAK, CAN = 0x01, 0x02, 0x04, 0x06, 0x15, 0x18
 # Time the simulated bootloader takes per character of an answer (a real one
@@ -47,11 +50,11 @@ ANSWER_CHAR_TIME = 0.001
 
 
 class FakeStm32Board(threading.Thread):
-    def __init__(self, fd, app_baud=115200, at_console=True, in_bootloader=False,
+    def __init__(self, link, app_baud=115200, at_console=True, in_bootloader=False,
                  nak_block=None, nak_first_eot=False, refuse=False, silent=False,
                  version="4.3.0"):
         super().__init__(daemon=True)
-        self.fd = fd
+        self.link = link
         self.app_baud = app_baud
         self.version = version
         self.at_console = at_console
@@ -61,24 +64,20 @@ class FakeStm32Board(threading.Thread):
         self.stop = False
         self.error = None
         self.log = []
+        self.recorder = fakeserial.Recorder()
         self.name = self.size = self.image = None
 
-    # -- I/O ------------------------------------------------------------
-    def _baud_code(self, rate):
-        return getattr(termios, "B%d" % rate)
+    @property
+    def heard(self):
+        return self.recorder.heard
 
+    # -- I/O ------------------------------------------------------------
     def read_byte(self, timeout):
-        """(byte, baud code the port was set to) or None."""
-        ready, _, _ = select.select([self.fd], [], [], timeout)
-        if not ready:
-            return None
-        try:
-            data = os.read(self.fd, 1)
-        except OSError:
-            return None
+        """(byte, baud rate it was sent at) or None."""
+        data, baud = self.link.read(1, timeout)
         if not data:
             return None
-        return bytearray(data)[0], termios.tcgetattr(self.fd)[5]
+        return bytearray(data)[0], baud
 
     def read_exact(self, size, timeout=1.0):
         out = bytearray()
@@ -90,15 +89,19 @@ class FakeStm32Board(threading.Thread):
         return bytes(out)
 
     def send(self, data):
-        os.write(self.fd, bytes(data))
+        self.link.write(bytes(data))
 
     def answer(self, text):
         """A bootloader answer: sent at serial speed, input arriving meanwhile is lost."""
         for char in bytearray(text):
-            os.write(self.fd, bytes((char,)))
+            self.link.write(bytes((char,)))
             time.sleep(ANSWER_CHAR_TIME)
-        while select.select([self.fd], [], [], 0)[0]:
-            self.log.append("lost %r" % os.read(self.fd, 256))
+        while True:
+            data, baud = self.link.read(256, 0)
+            if not data:
+                break
+            self.recorder.feed(data, baud)
+            self.log.append("lost %r" % data)
 
     # -- Firmware and bootloader command lines ---------------------------
     def run(self):
@@ -112,8 +115,9 @@ class FakeStm32Board(threading.Thread):
                 if got is None or self.silent:
                     continue
                 byte, baud = got
+                self.recorder.feed(bytes((byte,)), baud)
                 rate = self.app_baud if self.state == "firmware" else 115200
-                if baud != self._baud_code(rate):
+                if baud != rate:
                     continue  # garbage at this baud rate
                 if byte in (0x0D, 0x0A):
                     if line:
@@ -149,8 +153,9 @@ class FakeStm32Board(threading.Thread):
             if got is None:
                 self.send(b"C")  # ask for a block
                 continue
-            start = got[0]
+            start, baud = got
             if start == EOT:
+                self.recorder.event("EOT", baud)
                 if self.nak_first_eot and not nakked_eot:
                     nakked_eot = True
                     self.send(bytes((NAK,)))
@@ -169,6 +174,7 @@ class FakeStm32Board(threading.Thread):
             if seq != 0xFF - inv or struct.unpack(">H", check)[0] != binascii.crc_hqx(payload, 0):
                 self.send(bytes((NAK,)))
                 continue
+            self.recorder.event("block %d" % seq, baud)
             if seq != expected & 0xFF:
                 self.send(bytes((NAK,)))
                 continue
@@ -197,8 +203,9 @@ class FakeStm32Board(threading.Thread):
             expected += 1
 
 
-@unittest.skipUnless(HAVE_PTY, "needs pyserial and a POSIX pty")
-class Stm32SerialUploadTest(unittest.TestCase):
+class Stm32Uploads(fakeserial.LinkVariants):
+    """The upload tests; a subclass picks the link they run on."""
+
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
         self.image = os.urandom(5000)  # 5 blocks, the last one padded
@@ -212,19 +219,22 @@ class Stm32SerialUploadTest(unittest.TestCase):
         # Typed characters come slower than an answer takes, as on hardware.
         ym.TYPE_GAP, ym.LINE_GAP, ym.REPLY_WAIT, ym.RESTART_WAIT = 0.03, 0.05, 0.4, 0.05
         ym.START_TIMEOUT = 5.0
+        # Nothing looks at the host's real ports.
+        patcher = mock.patch("serial.tools.list_ports.comports", fakeserial.comports)
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def tearDown(self):
         for name, value in self.saved.items():
             setattr(ym, name, value)
         shutil.rmtree(self.tmp)
 
-    def upload(self, expected_version=None, **board_options):
-        master, slave = os.openpty()
-        board = FakeStm32Board(master, **board_options)
+    def run_upload(self, link, expected_version, board_options):
+        board = FakeStm32Board(link, **board_options)
         board.start()
         lines = []
         try:
-            ym.upload(self.path, os.ttyname(slave), log=lines.append,
+            ym.upload(self.path, link.port, log=lines.append,
                       expected_version=expected_version)
             error = None
         except ym.UploadError as exc:
@@ -232,9 +242,14 @@ class Stm32SerialUploadTest(unittest.TestCase):
         finally:
             board.stop = True
             board.join(3)
-            os.close(slave)
-            os.close(master)
+            link.close()
         self.assertIsNone(board.error)
+        return error, board, lines
+
+    def upload(self, expected_version=None, **board_options):
+        error, board, lines = self.run_upload(self.make_link(), expected_version, board_options)
+        self.record(board.heard, lambda: self.run_upload(
+            self.make_link(memory=True), expected_version, board_options)[1].heard)
         return error, board, lines
 
     def assert_programmed(self, error, board):
@@ -243,16 +258,6 @@ class Stm32SerialUploadTest(unittest.TestCase):
         self.assertEqual(board.size, len(self.image))
         self.assertEqual(board.image, self.image)
 
-    def test_block_format(self):
-        self.assertEqual(ym.crc16(b"123456789"), 0x31C3)  # CRC-16/XMODEM check value
-        block = ym.make_block(1, b"\x1a" * 1024)
-        self.assertEqual(block[:3], b"\x02\x01\xfe")
-        self.assertEqual(len(block), 3 + 1024 + 2)
-        self.assertEqual(ym.make_block(0, b"x" * 128, use_crc=False)[-1], (ord("x") * 128) & 0xFF)
-        header = ym.header_payload("firmware.bin", 5000)
-        self.assertEqual(header[:18], b"firmware.bin\x005000\x00")
-        self.assertEqual(len(header), 1024)
-
     def test_upload_from_at_console(self):
         error, board, lines = self.upload(expected_version="4.3.0")
         self.assert_programmed(error, board)
@@ -260,6 +265,10 @@ class Stm32SerialUploadTest(unittest.TestCase):
         events = [e for e in board.log if not e.startswith("lost")]
         self.assertEqual(events, ["at+boot at 115200", "at+update", "done"])
         self.assertIn("Device programmed.", lines)
+        commands = [line for line, _ in board.heard if not line.startswith("block")]
+        self.assertEqual(commands, ["at+", "at+", "AT+VER=?", "at", "at+boot", "at+", "at+",
+                                    "at+update", "EOT"])
+        self.assertEqual(set(baud for _, baud in board.heard), {115200})
 
     def test_upload_while_sketch_uses_the_port(self):
         # RUI3 catches at+boot even when the sketch owns the serial port, so
@@ -282,6 +291,13 @@ class Stm32SerialUploadTest(unittest.TestCase):
         self.assert_programmed(error, board)
         self.assertIn("at+boot at 9600", board.log)
         self.assertIn("AT console found at 9600 baud", lines)
+        # Probed at 115200 first, where the firmware hears nothing, then found
+        # at 9600; the bootloader is back at 115200.
+        self.assertEqual([(line, baud) for line, baud in board.heard if line == "at"],
+                         [("at", 115200), ("at", 115200), ("at", 9600), ("at", 9600)])
+        self.assertEqual([baud for line, baud in board.heard if line == "at+boot"],
+                         [115200, 9600])
+        self.assertEqual([baud for line, baud in board.heard if line == "at+update"], [115200])
 
     def test_upload_from_bootloader(self):
         error, board, lines = self.upload(in_bootloader=True)
@@ -292,6 +308,9 @@ class Stm32SerialUploadTest(unittest.TestCase):
     def test_upload_resends_refused_blocks(self):
         error, board, _ = self.upload(nak_block=3, nak_first_eot=True)
         self.assert_programmed(error, board)
+        blocks = [line for line, _ in board.heard if line.startswith("block") or line == "EOT"]
+        self.assertEqual(blocks, ["block 0", "block 1", "block 2", "block 3", "block 3",
+                                  "block 4", "block 5", "EOT", "EOT", "block 0"])
 
     def test_upload_refused(self):
         error, _, _ = self.upload(refuse=True)
@@ -301,6 +320,52 @@ class Stm32SerialUploadTest(unittest.TestCase):
         ym.REPLY_WAIT = 0.1
         error, _, _ = self.upload(silent=True)
         self.assertIn("neither RUI3 firmware nor the RUI3 bootloader", str(error))
+
+
+@unittest.skipUnless(HAVE_SERIAL, "needs pyserial")
+class Stm32UploadMemoryTest(Stm32Uploads, unittest.TestCase):
+    memory = True
+
+    # Only the in-memory port refuses a second open, as Windows does, and is
+    # listed among the ports present.
+    def test_port_held_by_another_program(self):
+        saved, ym.rui3_serial.ACCESS_GRACE = ym.rui3_serial.ACCESS_GRACE, 0.3
+        link = self.make_link()
+        monitor = serial.serial_for_url(link.port)
+        try:
+            error, board, _ = self.run_upload(link, None, {})
+        finally:
+            ym.rui3_serial.ACCESS_GRACE = saved
+            monitor.close()
+        self.assertIn("another program, such as a serial monitor, may be holding it", str(error))
+        self.assertEqual(board.heard, [])
+
+    def test_port_not_found(self):
+        other = fakeserial.MemoryLink("COM4", vid=0x1A86, pid=0x7523)
+        try:
+            with self.assertRaisesRegex(ym.UploadError,
+                                        r"fake://COM9 was not found; is the board connected\? "
+                                        r"Ports present: fake://COM4 \(1A86:7523\)"):
+                ym.upload(self.path, "fake://COM9", log=lambda _: None)
+        finally:
+            other.close()
+
+
+@unittest.skipUnless(HAVE_PTY, "needs pyserial and a POSIX pty")
+class Stm32UploadPtyTest(Stm32Uploads, unittest.TestCase):
+    memory = False
+
+
+class Stm32BlockTest(unittest.TestCase):
+    def test_block_format(self):
+        self.assertEqual(ym.crc16(b"123456789"), 0x31C3)  # CRC-16/XMODEM check value
+        block = ym.make_block(1, b"\x1a" * 1024)
+        self.assertEqual(block[:3], b"\x02\x01\xfe")
+        self.assertEqual(len(block), 3 + 1024 + 2)
+        self.assertEqual(ym.make_block(0, b"x" * 128, use_crc=False)[-1], (ord("x") * 128) & 0xFF)
+        header = ym.header_payload("firmware.bin", 5000)
+        self.assertEqual(header[:18], b"firmware.bin\x005000\x00")
+        self.assertEqual(len(header), 1024)
 
 
 class RejectingPort(object):

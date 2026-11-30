@@ -48,6 +48,8 @@ import struct
 import sys
 import time
 
+import rui3_serial
+
 HEADER_SIZE = 48
 BAUDRATE = 115200
 FRAME_SIZE = 512
@@ -250,9 +252,11 @@ class AmotaClient(object):
             data += self.ser.read(size - len(data))
         return bytes(data)
 
-    def request(self, command, payload=b"", reply_size=8, timeout=TIMEOUT):
+    def request(self, command, payload=b"", reply_size=8, timeout=None):
+        # No timeout given: TIMEOUT as it is now, not as it was when the
+        # module was loaded (a default argument would keep that value).
         self.ser.write(make_request(command, payload))
-        reply = bytearray(self._read(reply_size, timeout))
+        reply = bytearray(self._read(reply_size, TIMEOUT if timeout is None else timeout))
         if not reply:
             raise OtaError("no answer from the bootloader (is the board's port %s?)"
                            % self.ser.port)
@@ -313,11 +317,15 @@ def upload(package_path, port, log=print, request_bootloader=True):
     if not port:
         raise OtaError("no upload port (set upload_port in platformio.ini)")
     try:
-        with serial.Serial(port=port, baudrate=BAUDRATE, timeout=0.5) as ser:
+        # The USB serial bridge stays on the bus while the module restarts, so
+        # the port is opened once, with no wait for it to come back.
+        with rui3_serial.open_port(port, baudrate=BAUDRATE, timeout=0.5) as ser:
             log("Requesting the bootloader's update mode on %s (AT+BOOT, AT+UPDATE)" % port)
             enter_update_mode(ser, request_bootloader)
             log("Sending %s (%d bytes)" % (os.path.basename(package_path), len(package)))
             AmotaClient(ser).send_package(package, _progress_printer(log))
+    except rui3_serial.PortError as exc:
+        raise OtaError(str(exc))
     except (serial.SerialException, OSError) as exc:
         raise OtaError("serial error on %s: %s" % (port, exc))
     log("Device programmed.")

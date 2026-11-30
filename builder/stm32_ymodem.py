@@ -30,6 +30,8 @@ import struct
 import sys
 import time
 
+import rui3_serial
+
 BOOT_BAUDRATE = 115200
 # The rates RAK's uploader tries, in its order, to find the AT console.
 APP_BAUDRATES = (115200, 9600, 921600, 57600, 38400, 19200, 230400, 460800,
@@ -378,7 +380,9 @@ def upload(bin_path, port, log=print, request_bootloader=True, expected_version=
     if not port:
         raise UploadError("no upload port (set upload_port in platformio.ini)")
     try:
-        with serial.Serial(port=port, baudrate=BOOT_BAUDRATE, timeout=0.1) as ser:
+        # The USB serial bridge stays on the bus while the module restarts, so
+        # the port is opened once, with no wait for it to come back.
+        with rui3_serial.open_port(port, baudrate=BOOT_BAUDRATE, timeout=0.1) as ser:
             if request_bootloader:
                 enter_bootloader(ser, log, expected_version)
             log("Sending %s (%d bytes) to the bootloader on %s" % (
@@ -386,6 +390,8 @@ def upload(bin_path, port, log=print, request_bootloader=True, expected_version=
             sender = YmodemSender(ser)
             start_update(ser, sender)
             sender.send(os.path.basename(bin_path), image, _progress_printer(log), requested=True)
+    except rui3_serial.PortError as exc:
+        raise UploadError(str(exc))
     except (serial.SerialException, OSError) as exc:
         raise UploadError("serial error on %s: %s" % (port, exc))
     log("Device programmed.")
