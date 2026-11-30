@@ -210,6 +210,37 @@ class PortTests(unittest.TestCase):
         self.assertEqual(devices[0]["Driver Name"], "oem5.inf")
         self.assertEqual(devices[1]["Device Description"], "USB Serial Device (COM5)")
 
+    def test_parse_pnputil_in_another_language(self):
+        # A Spanish Windows 10 22H2: the labels are translated, the field order
+        # is not. The second device has a problem, listed before its driver.
+        text = ("Utilidad PnP de Microsoft\r\n\r\n"
+                "Id. de instancia:                ACPI\\PNP0501\\1\r\n"
+                "Descripci\u00f3n del dispositivo:         Puerto de comunicaciones (COM1)\r\n"
+                "Nombre de clase:                 Ports\r\n"
+                "GUID de clase:                 {4d36e978-e325-11ce-bfc1-08002be10318}\r\n"
+                "Nombre del fabricante:          (Tipos de puerto est\u00e1ndar)\r\n"
+                "Estado:                     Iniciado\r\n"
+                "Nombre del controlador:          msports.inf\r\n\r\n"
+                "Id. de instancia:                USB\\VID_1A86&PID_7523\\5&2e3b1a7c&0&3\r\n"
+                "Descripci\u00f3n del dispositivo:         USB-SERIAL CH340\r\n"
+                "Nombre de clase:                 Ports\r\n"
+                "GUID de clase:                 {4d36e978-e325-11ce-bfc1-08002be10318}\r\n"
+                "Nombre del fabricante:          wch.cn\r\n"
+                "Estado:                     Problema\r\n"
+                "C\u00f3digo de problema:                28 (0x1C) [CM_PROB_FAILED_INSTALL]\r\n")
+        devices = hwtest.parse_pnputil(text)
+        self.assertEqual([d["Instance ID"] for d in devices],
+                         ["ACPI\\PNP0501\\1", "USB\\VID_1A86&PID_7523\\5&2e3b1a7c&0&3"])
+        self.assertEqual(devices[0]["Device Description"], "Puerto de comunicaciones (COM1)")
+        self.assertEqual(devices[0]["Manufacturer Name"], "(Tipos de puerto est\u00e1ndar)")
+        self.assertEqual(devices[0]["Status"], "Iniciado")
+        self.assertEqual(devices[0]["Driver Name"], "msports.inf")
+        self.assertEqual(devices[1]["Status"], "Problema")
+        self.assertNotIn("Driver Name", devices[1])
+        self.assertEqual(devices[1]["C\u00f3digo de problema"], "28 (0x1C) [CM_PROB_FAILED_INSTALL]")
+        report = "\n".join(hwtest._pnputil_lines({"devices": devices, "log": "logs/p.log"}))
+        self.assertIn("| ACPI\\PNP0501\\1 | Puerto de comunicaciones (COM1) |", report)
+
     def test_diff_and_match(self):
         before = [port("COM3", CH340), port("COM5", NRF52, "A")]
         after = [port("COM3", CH340), port("COM6", NRF52, "B")]

@@ -99,7 +99,7 @@ VARIANT_APP_HEADER = "rui3_variant_app.h"
 _RUITOP_PATCH = ('#include "app.h"\n', '#include "%s"\n' % VARIANT_APP_HEADER)
 _VARIANT_APP_SOURCE = (
     "/*\n"
-    " * Added when this BSP was repackaged for PlatformIO. ruiTop.h includes this\n"
+    " * Added when this BSP was repackaged for PlatformIO (test). ruiTop.h includes this\n"
     " * file instead of \"app.h\": PlatformIO puts the project's src/ and include/\n"
     " * folders on the include path, so a sketch's own app.h would be found\n"
     " * instead of this variant's. A quoted include is looked up next to the\n"
