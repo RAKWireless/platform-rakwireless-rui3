@@ -383,8 +383,9 @@ board's settings, which can still name the firmware the board had before. `AT+VE
   LoRaMac version they ship with.
 - On Apollo3 boards, the package for Bluetooth OTA updates that the Arduino IDE also writes is not
   built.
-- The platform has been used on Linux so far. It has no OS-specific parts, but macOS and Windows
-  are untested.
+- Every change is built on Linux, Windows, an Intel Mac and an Apple Silicon Mac, and the four give
+  byte-identical firmware. Uploads to all three MCU families have been tested on Linux and on
+  Windows 11; on macOS they are untested so far.
 
 ## Development
 
@@ -425,7 +426,7 @@ package version `4.3.0+400.2`. More `bsp.py` commands:
 ```bash
 python tools/bsp.py pinned                                    # the upstream tag platform.json pins
 python tools/bsp.py fetch --pinned --out published            # the published tarballs, checksums checked
-python tools/bsp.py compare dist published --tag v4.3.0_400   # same files inside? (exit 1 if not)
+python tools/bsp.py compare published dist --tag v4.3.0_400   # same files inside? (exit 1 if not)
 python tools/bsp.py notes --tag v4.3.0_400                    # release notes for the tarballs in dist/
 python tools/bsp.py upstream                                  # RAK tags newer than the pinned one
 python tools/boards.py --pinned --check                       # board files against the pinned BSP

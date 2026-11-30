@@ -138,8 +138,9 @@ jobs:
           fi
           python tools/bsp.py fetch --tag "$TAG" ${REVISION:+--revision "$REVISION"} --out published --repo "$GITHUB_REPOSITORY"
           # Report only: a pull request that changes a patch is expected to
-          # differ from the published files.
-          if python tools/bsp.py compare dist published --tag "$TAG" ${REVISION:+--revision "$REVISION"} > compare.md; then
+          # differ from the published files. The published files go first, so
+          # each change reads published -> new.
+          if python tools/bsp.py compare published dist --tag "$TAG" ${REVISION:+--revision "$REVISION"} > compare.md; then
             echo "Same contents as the published $RELEASE."
           else
             echo "::notice::The packages differ from the published $RELEASE; see the job summary."
