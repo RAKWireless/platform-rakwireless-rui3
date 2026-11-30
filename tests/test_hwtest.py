@@ -14,8 +14,10 @@ import os
 import shutil
 import sys
 import tempfile
+import ssl
 import time
 import unittest
+import urllib.error
 from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools"))
@@ -319,6 +321,15 @@ class AssignTests(unittest.TestCase):
         self.assertEqual(result["rak4631"][0], "COM5")
         self.assertIn("bootloader", result["rak4631"][1])
 
+    def test_a_board_in_its_bootloader_with_unique_ids_is_assumed(self):
+        # The RUI3 bootloader answers AT+VER=? with its own version.
+        result = self.assign(["rak4631"], [port("COM3", NRF52)], {"COM3": {"version": "RUI_BOOT_0.7_nRF52840"}})
+        self.assertEqual(result["rak4631"][0], "COM3")
+        self.assertIn("bootloader", result["rak4631"][1])
+        self.assertFalse(hwtest.in_application("RUI_BOOT_0.7_nRF52840"))
+        self.assertTrue(hwtest.in_application("RUI_4.3.0_RAK4631"))
+        self.assertFalse(hwtest.in_application(None))
+
     def test_a_silent_board_with_shared_ids_needs_a_port(self):
         result = self.assign(["rak3172", "rak11720"], [port("COM3", CH340)], {"COM3": {"version": None}})
         self.assertIsNone(result["rak3172"][0])
@@ -410,6 +421,34 @@ class RunTests(unittest.TestCase):
         # platform.py, which needs PlatformIO.
         with open(hwtest.__file__, encoding="utf-8") as f:
             self.assertNotRegex(f.read(), r"(?m)^\s*(import platform\b|from platform import)")
+
+
+class DownloadTests(unittest.TestCase):
+    def failing_urlopen(self, *args, **kwargs):
+        raise urllib.error.URLError(ssl.SSLCertVerificationError("unable to get local issuer certificate"))
+
+    def test_windows_falls_back_to_powershell_on_a_missing_root(self):
+        calls = []
+        with mock.patch.object(hwtest, "IS_WINDOWS", True), \
+                mock.patch.object(hwtest.urllib.request, "urlopen", self.failing_urlopen), \
+                mock.patch.object(hwtest, "_echo", lambda text: None):
+            hwtest.download("https://example.com/it's.py", "C:\\tmp\\x.py",
+                            runner=lambda cmd, **kw: calls.append(cmd))
+        self.assertEqual(calls[0][:3], ["powershell", "-NoProfile", "-Command"])
+        self.assertIn("-Uri 'https://example.com/it''s.py' -OutFile 'C:\\tmp\\x.py'", calls[0][3])
+
+    def test_other_systems_and_errors_are_raised(self):
+        with mock.patch.object(hwtest, "IS_WINDOWS", False), \
+                mock.patch.object(hwtest.urllib.request, "urlopen", self.failing_urlopen):
+            with self.assertRaises(urllib.error.URLError):
+                hwtest.download("https://example.com/x", os.devnull, runner=None)
+
+        def refused(*args, **kwargs):
+            raise urllib.error.URLError(ConnectionRefusedError())
+        with mock.patch.object(hwtest, "IS_WINDOWS", True), \
+                mock.patch.object(hwtest.urllib.request, "urlopen", refused):
+            with self.assertRaises(urllib.error.URLError):
+                hwtest.download("https://example.com/x", os.devnull, runner=None)
 
 
 class CheckTests(unittest.TestCase):

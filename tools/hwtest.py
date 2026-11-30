@@ -40,11 +40,13 @@ import os
 import re
 import shutil
 import signal
+import ssl
 import subprocess
 import sys
 import tempfile
 import threading
 import time
+import urllib.error
 import urllib.request
 
 REPO = "RAKWireless/platform-rakwireless-rui3"
@@ -347,9 +349,22 @@ def _capture(cmd, timeout=60):
     return done.stdout.strip() if done.returncode == 0 else None
 
 
-def download(url, path):
-    with urllib.request.urlopen(url, timeout=60) as response, open(path, "wb") as f:
-        shutil.copyfileobj(response, f)
+def download(url, path, runner=subprocess.run):
+    try:
+        with urllib.request.urlopen(url, timeout=60) as response, open(path, "wb") as f:
+            shutil.copyfileobj(response, f)
+    except urllib.error.URLError as exc:
+        # A fresh Windows installs most root certificates only when its own TLS
+        # stack first needs one, and Python's OpenSSL cannot ask for that. A
+        # download through PowerShell can: it fetches the missing root (as a
+        # first browser visit would), and Python's later downloads work too.
+        if not (IS_WINDOWS and isinstance(exc.reason, ssl.SSLCertVerificationError)):
+            raise
+        _echo("Python cannot verify %s yet; downloading it with PowerShell\n" % url)
+        quote = lambda s: "'%s'" % s.replace("'", "''")  # noqa: E731
+        runner(["powershell", "-NoProfile", "-Command",
+                "Invoke-WebRequest -UseBasicParsing -Uri %s -OutFile %s" % (quote(url), quote(path))],
+               check=True)
 
 
 class Session(object):
@@ -733,6 +748,12 @@ def version_matches(board, version):
     return bool(version) and board.upper() in version.upper()
 
 
+def in_application(version):
+    """Whether an AT+VER=? answer comes from RUI3 firmware rather than the
+    RUI3 bootloader (RUI_BOOT_...) or nothing."""
+    return bool(version) and not version.upper().startswith("RUI_BOOT")
+
+
 def assign_boards(boards, ports, statuses, hwids_for, overrides=None):
     """board -> (port device or None, reason)."""
     overrides = overrides or {}
@@ -754,10 +775,14 @@ def assign_boards(boards, ports, statuses, hwids_for, overrides=None):
             result[board] = (None, "several ports answer as this board (%s): use --port" % ", ".join(answered))
             continue
         shared = [b for b in boards if b != board and set(hwids_for(b)) & set(hwids_for(board))]
-        silent = [p["device"] for p in candidates if not statuses.get(p["device"], {}).get("version")]
+        # A RUI3 bootloader answers AT+VER=? with its own version
+        # (RUI_BOOT_0.7_nRF52840), not the board's: as good as no answer here.
+        silent = [p["device"] for p in candidates
+                  if not in_application(statuses.get(p["device"], {}).get("version"))]
         if len(candidates) == 1 and silent and not shared:
             result[board] = (candidates[0]["device"],
-                             "the only port with its USB ids (no AT answer, maybe in its bootloader)")
+                             "the only port with its USB ids (no answer from its firmware, "
+                             "maybe in its bootloader)")
         else:
             result[board] = (None, "no port answers as this board: use --port %s=PORT" % board)
     return result
