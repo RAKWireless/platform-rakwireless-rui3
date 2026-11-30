@@ -196,6 +196,20 @@ class RunChecksTest(unittest.TestCase):
         self.assertEqual(errors, [])
         self.assertEqual(notes, "### Fixed\n\n- Something.\n")
 
+    def test_root_option_reads_the_tagged_checkout(self):
+        # release.yml runs this script from its own commit and points --root at
+        # the tag's checkout, so a tag made before the script can be checked.
+        seen = {}
+
+        def run_checks(tag, root=None, branch=None, **kwargs):
+            seen.update(tag=tag, root=root, branch=branch)
+            return [], "notes"
+
+        with mock.patch.object(release_check, "run_checks", run_checks), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(release_check.main(["check", "--tag", "v4.3.0", "--root", self.dir]), 0)
+        self.assertEqual(seen, {"tag": "v4.3.0", "root": self.dir, "branch": "origin/master"})
+
     def test_every_failure_is_reported(self):
         errors, notes = release_check.run_checks("v9.9.9", self.dir, runner=lambda c, **k: Result(1),
                                                  opener=opener_for({ASSET % "nrf52": 404}))

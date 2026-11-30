@@ -182,6 +182,9 @@ def main(argv=None):
     p.add_argument("--tag", required=True, help="platform tag, e.g. v4.3.1")
     p.add_argument("--notes", help="write the CHANGELOG section for the tag here")
     p.add_argument("--branch", default="origin/master", help="branch the tag must be on")
+    p.add_argument("--root", default=ROOT,
+                   help="checkout of the tagged commit, whose platform.json and CHANGELOG.md are "
+                        "checked (default: the repository holding this script)")
     p = sub.add_parser("has-release", help="exit 0 if the release list on stdin has this tag")
     p.add_argument("name", help="release tag, e.g. bsp-v4.3.0_410")
     p.add_argument("--draft", action="store_true", help="and the release is a draft")
@@ -189,7 +192,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
 
     if args.command == "check":
-        errors, notes = run_checks(args.tag, branch=args.branch)
+        errors, notes = run_checks(args.tag, root=args.root, branch=args.branch)
         if notes is not None and args.notes:
             with open(args.notes, "w", encoding="utf-8", newline="\n") as f:
                 f.write(notes)
