@@ -609,6 +609,8 @@ def compare_members(a, b):
 def compare_dirs(dir_a, dir_b, tag, revision=None, families=None, max_listed=50):
     """Compare the tarballs of one release in two folders.
 
+    A changed member is shown as "value in dir_a -> value in dir_b", so dir_a
+    is the reference (the published files) and dir_b the set being checked.
     Returns (identical, markdown report).
     """
     label_a, label_b = os.path.basename(os.path.normpath(dir_a)), os.path.basename(os.path.normpath(dir_b))
@@ -892,8 +894,8 @@ def main(argv=None):
     p.set_defaults(func=cmd_fetch)
 
     p = sub.add_parser("compare", help="compare the tarballs in two folders member by member")
-    p.add_argument("dir_a")
-    p.add_argument("dir_b")
+    p.add_argument("dir_a", help="the reference folder, e.g. the published tarballs")
+    p.add_argument("dir_b", help="the folder to check against it, e.g. dist")
     p.add_argument("--tag", required=True, help="upstream tag, e.g. v4.3.0_400")
     _revision_arg(p)
     mcu_arg(p)

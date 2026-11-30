@@ -28,7 +28,7 @@ python tools/bsp.py pin --tag v4.3.0_400 --platform-version 4.3.0
 # The pinned BSP release, published tarballs, member-by-member comparison, release notes
 python tools/bsp.py pinned                                    # upstream tag; --format '{release}' etc.
 python tools/bsp.py fetch --pinned --out published            # checks the published .sha256 files
-python tools/bsp.py compare dist published --tag v4.3.0_400   # exit 1 if any member differs
+python tools/bsp.py compare published dist --tag v4.3.0_400   # reference first; exit 1 if any member differs
 python tools/bsp.py notes --tag v4.3.0_400 --dist dist        # Markdown notes for a BSP release
 python tools/bsp.py upstream [--pinned-tag v4.3.0_394]        # RAK tags newer than the pin
 python tools/boards.py --pinned --check                       # against the pinned tarballs in dist/
