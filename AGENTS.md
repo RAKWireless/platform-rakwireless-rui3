@@ -24,6 +24,24 @@ python tools/boards.py --tag v4.3.0_400 --git-root <clones> --check
 # BSP packages into dist/, and platform.json pinned to their release URLs
 python tools/bsp.py package --tag v4.3.0_400 --git-root <clones>
 python tools/bsp.py pin --tag v4.3.0_400 --platform-version 4.3.0
+
+# The pinned BSP release, published tarballs, member-by-member comparison, release notes
+python tools/bsp.py pinned                                    # upstream tag; --format '{release}' etc.
+python tools/bsp.py fetch --pinned --out published            # checks the published .sha256 files
+python tools/bsp.py compare dist published --tag v4.3.0_400   # exit 1 if any member differs
+python tools/bsp.py notes --tag v4.3.0_400 --dist dist        # Markdown notes for a BSP release
+python tools/bsp.py upstream [--pinned-tag v4.3.0_394]        # RAK tags newer than the pin
+python tools/boards.py --pinned --check                       # against the pinned tarballs in dist/
+
+# Hardware session on this machine (any OS): install, build, upload, check, report
+python tools/hwtest.py session --ref v4.3.0 [--flash] [--occupied]
+python tools/hwtest.py ports | bootcheck --board rak4631 | facts
+
+# Platform release checks (what the release workflow runs on a tag)
+python .github/scripts/release_check.py check --tag v4.3.1
+
+# Workflow lint: actionlint (the version ci.yml pins), from the repository root
+actionlint
 ```
 
 ## Architecture
@@ -40,8 +58,12 @@ python tools/bsp.py pin --tag v4.3.0_400 --platform-version 4.3.0
 - `tools/bsp.py` — Repackages upstream BSP tags into framework tarballs (`package`) and points `platform.json` at them (`pin`)
 - `tools/bsp_patches.py` — Compatibility patches applied while repackaging (tested in `tests/test_bsp_patches.py`)
 - `tools/boards.py` — Generates `boards/*.json`, the board list in `platform.json`, and the two generated blocks of `README.md` (board table, board options); the rest of the README is written by hand
+- `tools/hwtest.py` — Hardware session runner, the one maintainer tool meant to run on Windows and macOS too: installs PlatformIO and the platform as a user would, builds the examples, uploads with a known `SOURCE_DATE_EPOCH` and checks `AT+BUILDTIME=?`, records serial ports around `at+boot`, writes a Markdown report. Standard library only until it opens a port, then it runs itself again with PlatformIO's Python (pyserial)
 - `examples/` — Example PlatformIO projects (lorawan-otaa, system-info)
 - `tests/` — `python -m unittest discover -s tests` (the serial upload tests run against simulated boards on a pty and need pyserial: use PlatformIO's Python, `~/.platformio/penv/bin/python`)
+- `.github/workflows/` — `ci.yml` (tests, generated files, four-OS builds, image comparison, workflow lint), `bsp.yml` (repackaging and a build against it), `bsp-release.yml` (draft BSP release), `release.yml` (checks and draft platform release on a `vX.Y.Z` tag), `upstream.yml` (weekly check for new RAK tags)
+- `.github/actions/setup-pio/` — Shared setup: Python 3.12, PlatformIO Core, the package cache
+- `.github/scripts/` — The workflows' logic, in tested Python: `run_tests.py`, `compare_firmware.py`, `release_check.py`, `upstream_issues.py` (tests in `tests/`, loaded by path)
 
 ## Conventions
 
@@ -59,9 +81,20 @@ python tools/bsp.py pin --tag v4.3.0_400 --platform-version 4.3.0
 ## Git workflow
 
 - **Commit messages** are one line, `<type>: <summary>`, with type `feat`, `fix`, `docs` or `example`, as in the history.
-- **Releases** are tagged and published by the maintainer: the `bsp-<tag>` asset releases and the platform's `vX.Y.Z` releases. Agents prepare the files and leave changes in the working tree; they do not commit, tag, push or publish unless asked.
+- **Releases** are prepared as drafts by workflows and published by the maintainer: the `bsp-<tag>` asset releases and the platform's `vX.Y.Z` releases (see Releasing). Agents prepare the files and leave changes in the working tree; they do not commit, tag, push, start workflows or publish unless asked.
 - **Local-only material** (notes, upstream clones and other dot-folders ignored by `.gitignore`) is never committed, and tracked files do not refer to it.
 - **Changes users can see** get a line under "Unreleased" in `CHANGELOG.md`.
+
+## Releasing
+
+Workflows build and check; they create draft releases and issues at most. A draft's files cannot be downloaded anonymously, so PlatformIO users see nothing until the maintainer publishes it. Published BSP files never change.
+
+1. **New upstream tag.** The weekly `upstream.yml` opens an issue "RUI3 BSP `<tag>` is available upstream" when RAK tags a newer build on the pinned major version (newer = higher `(major, minor, patch, build)`; the build counter is shared across chips and branches).
+2. **BSP release.** In the Actions tab, run "BSP release" on `master` with the upstream tag (and a revision of 2 or more to repackage a tag that already has a release, e.g. `bsp-v4.3.0_400-2`). It refuses other branches and an existing release or tag of that name (drafts included), packages the three tarballs from GitHub's archives, builds both examples against them, and creates a draft `bsp-<tag>` with the tarballs, `.sha256` files, index JSON and generated notes. Review and publish it.
+3. **Pin pull request.** `python tools/bsp.py pin --tag <tag> [--revision N]`, `python tools/bsp.py fetch --pinned`, `python tools/boards.py --pinned`, plus a CHANGELOG line. CI builds it against the published tarballs, which is why step 2 comes first.
+4. **Platform release.** Move the Unreleased entries of `CHANGELOG.md` under `## [X.Y.Z] - <date>`, update the compare links at the end, and set `platform.json` `version` to `X.Y.Z`; merge to `master`. Then tag `vX.Y.Z` on `master` and push the tag. `release.yml` checks the version, that the commit is on `master`, the CHANGELOG section and that every BSP URL downloads anonymously; installs the platform from the tag on clean Linux, Windows (archive URL) and macOS (Intel and Apple Silicon) runners and builds both examples; then creates a draft with the CHANGELOG section as notes, flagged pre-release when the latest published release is one. Review the notes and the flag, then publish.
+
+Started by hand for an existing tag, `release.yml` runs the same checks and creates nothing. A bad draft is deleted with `gh release delete <tag> --cleanup-tag`.
 
 ## Phased Approach
 
@@ -84,7 +117,7 @@ Assets live at `https://github.com/RAKWireless/platform-rakwireless-rui3/release
 
 Toolchain: `toolchain-gccarmnoneeabi ~1.90201.0` (GCC 9.2.1, ARM 9-2019-q4-major) — the release the RUI3 Arduino index lists for all three BSPs. With it, a minimal RAK3172 sketch is within 16 bytes of the Arduino build; xPack 9.3.1 added ~4 KB.
 
-To move to a new upstream tag:
+To move to a new upstream tag (normally through the BSP release workflow, see Releasing):
 
 ```bash
 python tools/bsp.py package --tag vX.Y.Z_NNN                       # downloads from GitHub into dist/
@@ -98,6 +131,17 @@ Another BSP version (a 5.x beta, an older 4.x) can be used per project without c
 ## Build & Test
 
 Framework tarballs are found without any published release when they sit in `dist/` next to the platform (where `tools/bsp.py package` writes them). `RUI3_BSP_DIST` (a folder or base URL) takes precedence over both `dist/` and the release URL. PlatformIO only reinstalls a framework when its spec changes, so after rebuilding a tarball with the same name, remove the installed package first.
+
+**CI** (`.github/workflows/ci.yml`, on pushes to `master`, pull requests, by hand, and weekly with the latest PlatformIO Core; otherwise 6.1.19):
+- `lint`: actionlint (pinned, SHA-256 checked) with shellcheck, over every workflow and the setup action's inputs;
+- `tests`: the unit tests on `ubuntu-latest`, `windows-latest`, `macos-15-intel` and `macos-15`, with passed and skipped counts by reason in the job summary (no pty on Windows);
+- `generated`: `bsp.py fetch --pinned`, then `boards.py --pinned --check`;
+- `build`: the platform installed with `symlink://` from the checkout, both examples for every environment on the four runners, with `SOURCE_DATE_EPOCH` set to the commit time;
+- `compare`: the images of the four runners side by side, with a strings diff for any that differ (report only; `.elf` files are uploaded but not compared, their debug sections hold host paths).
+
+`bsp.yml` runs on pull requests that touch `tools/bsp.py` or `tools/bsp_patches.py`: it repackages the pinned tag from GitHub with the pull request's code, builds against it with `RUI3_BSP_DIST`, and compares the members with the published release in the job summary. It also runs by hand for any tag.
+
+With `SOURCE_DATE_EPOCH` set (seconds since 1970), `buildtime.py` stamps that moment in UTC instead of the local time, so two builds of the same commit give byte-identical images; on one Linux host that holds for every image of `system-info`, from two different project folders.
 
 Prefer `symlink://` when testing a working copy: `file://` copies the whole folder into `~/.platformio/platforms/`, including `.git` and any local folders kept in the working copy (BSP clones are ~1.8 GB).
 
@@ -152,7 +196,9 @@ Upstream BSPs have no `package.json`, so `tools/bsp.py package` repackages each 
    - FUOTA guards for `LmhpFragmentation.c`, `LmhpClockSync.c`, `LmhpRemoteMcastSetup.c` (`#ifdef LORA_STACK_104` for `IsTxPending` / `LmHandlerSend`)
    - **app.h**: `ruiTop.h` (included by `Arduino.h`) reaches the variant's `app.h` with `#include "app.h"`. arduino-cli never puts the sketch folder on the include path, PlatformIO puts `src/` and `include/` on it, so a sketch's own `app.h` (22 of the 27 sketches in RAK's RUI3-Best-Practice repo have one) was pulled into the BSP headers and broke the build. No include order fixes both, so `ruiTop.h` includes `rui3_variant_app.h` instead, a one-line file added to every variant that includes the `app.h` next to it (quoted includes look in the including file's folder first).
 3. Write `package.json` (`name`, `version` `X.Y.Z+BUILD`, upstream tag and commit)
-4. Write a reproducible `.tar.gz` (fixed mtimes and owners) plus `.sha256`, and a `bsp-<tag>.json` index
+4. Write a reproducible `.tar.gz` (fixed mtimes and owners) plus `.sha256`, and a `bsp-<tag>.json` index. The same tag and code give the same members on every host, but not always the same `.gz` bytes (Fedora's Python links zlib-ng, Ubuntu's classic zlib), so packages are compared with `bsp.py compare`, never by `.tar.gz` hash.
+5. A packaging revision (`--revision N`, N ≥ 2) repackages a tag that already has a release: release `bsp-<tag>-N`, asset names with the same suffix, package version `X.Y.Z+BUILD.N`, and `packaging_revision` in `package.json` and the index. It always covers all three families, so `bsp.py pinned` can insist that the three URLs in `platform.json` name one release.
+6. `PATCH_NOTES` in `tools/bsp_patches.py` holds one user-facing line per patch; `bsp.py notes` lists them in every BSP release, so a new patch needs a line there.
 
 ## Builder Patterns (hard-won lessons)
 

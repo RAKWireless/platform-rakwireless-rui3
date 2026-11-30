@@ -1,0 +1,159 @@
+name: BSP packages
+
+# Repackages RAK's BSPs with this commit's tools/bsp.py and builds the examples
+# against the result. Runs on pull requests that change the packaging, by hand
+# for any upstream tag (nothing is published), and as the build stage of the
+# BSP release workflow.
+
+on:
+  pull_request:
+    paths:
+      - tools/bsp.py
+      - tools/bsp_patches.py
+      - .github/workflows/bsp.yml
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Upstream tag, e.g. v4.3.0_410 (default, the one platform.json pins)
+        required: false
+        type: string
+      revision:
+        description: Packaging revision, 2 or more, to repackage a tag that already has a release
+        required: false
+        type: string
+  workflow_call:
+    inputs:
+      tag:
+        description: Upstream tag, e.g. v4.3.0_410
+        required: true
+        type: string
+      revision:
+        description: Packaging revision, 2 or more, or empty
+        required: false
+        type: string
+        default: ""
+    outputs:
+      release:
+        description: The release tag the packages are named for, e.g. bsp-v4.3.0_410
+        value: ${{ jobs.package.outputs.release }}
+
+permissions:
+  contents: read
+
+env:
+  PLATFORMIO_VERSION: "6.1.19"
+
+jobs:
+  package:
+    name: Package and build
+    runs-on: ubuntu-latest
+    outputs:
+      release: ${{ steps.tag.outputs.release }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+
+      # No package cache: a fresh tarball has the same file name as the
+      # published one, and PlatformIO would keep an installed package with the
+      # same name instead of installing the new tarball.
+      - uses: ./.github/actions/setup-pio
+        with:
+          platformio-version: ${{ env.PLATFORMIO_VERSION }}
+          cache: "false"
+
+      - name: Resolve the tag
+        id: tag
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_REVISION: ${{ inputs.revision }}
+        run: |
+          pinned_tag=$(python tools/bsp.py pinned --format '{tag}')
+          pinned_revision=$(python tools/bsp.py pinned --format '{revision}')
+          if [ -n "$INPUT_TAG" ]; then
+            tag=$INPUT_TAG
+            revision=$INPUT_REVISION
+          else
+            # A revision given alone repackages the pinned tag as that revision.
+            tag=$pinned_tag
+            revision=${INPUT_REVISION:-$pinned_revision}
+          fi
+          release=$(python tools/bsp.py release-name --tag "$tag" ${revision:+--revision "$revision"})
+          if [ "$tag" = "$pinned_tag" ] && [ "$revision" = "$pinned_revision" ]; then pinned=true; else pinned=false; fi
+          {
+            echo "tag=$tag"
+            echo "revision=$revision"
+            echo "release=$release"
+            echo "pinned=$pinned"
+          } >> "$GITHUB_OUTPUT"
+          echo "Packaging $release (pinned: $pinned)"
+
+      - name: Package
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+          REVISION: ${{ steps.tag.outputs.revision }}
+        run: python tools/bsp.py package --tag "$TAG" ${REVISION:+--revision "$REVISION"} --out dist --repo "$GITHUB_REPOSITORY"
+
+      # platform.json names the tarballs the platform installs, so a tag other
+      # than the pinned one is pinned here, in this checkout only.
+      - name: Point platform.json at the new tarballs
+        if: steps.tag.outputs.pinned != 'true'
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+          REVISION: ${{ steps.tag.outputs.revision }}
+        run: python tools/bsp.py pin --tag "$TAG" ${REVISION:+--revision "$REVISION"} --repo "$GITHUB_REPOSITORY"
+
+      - name: Install the platform from this checkout
+        run: |
+          pio pkg install --global --platform "symlink://$GITHUB_WORKSPACE"
+          pio pkg list --global --only-platforms
+
+      - name: Build the examples against the new tarballs
+        run: |
+          export RUI3_BSP_DIST="$GITHUB_WORKSPACE/dist"
+          echo "RUI3_BSP_DIST=$RUI3_BSP_DIST"
+          pio run -d examples/system-info
+          pio run -d examples/lorawan-otaa
+
+      # A new tag may change the board files legitimately; that change belongs
+      # in the pull request that pins it.
+      - name: Check the generated files
+        if: steps.tag.outputs.pinned == 'true'
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+          REVISION: ${{ steps.tag.outputs.revision }}
+        run: python tools/boards.py --tag "$TAG" ${REVISION:+--revision "$REVISION"} --dist dist --check
+
+      - name: Compare with the published release
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+          REVISION: ${{ steps.tag.outputs.revision }}
+          RELEASE: ${{ steps.tag.outputs.release }}
+        run: |
+          index="https://github.com/$GITHUB_REPOSITORY/releases/download/$RELEASE/$RELEASE.json"
+          if ! curl -fsSL -o /dev/null "$index"; then
+            echo "$RELEASE is not published; nothing to compare." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          python tools/bsp.py fetch --tag "$TAG" ${REVISION:+--revision "$REVISION"} --out published --repo "$GITHUB_REPOSITORY"
+          # Report only: a pull request that changes a patch is expected to
+          # differ from the published files.
+          if python tools/bsp.py compare dist published --tag "$TAG" ${REVISION:+--revision "$REVISION"} > compare.md; then
+            echo "Same contents as the published $RELEASE."
+          else
+            echo "::notice::The packages differ from the published $RELEASE; see the job summary."
+          fi
+          cat compare.md >> "$GITHUB_STEP_SUMMARY"
+          cat compare.md
+
+      - name: Upload the packages
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.tag.outputs.release }}
+          path: |
+            dist/*.tar.gz
+            dist/*.sha256
+            dist/*.json
+          if-no-files-found: error
+          retention-days: 3

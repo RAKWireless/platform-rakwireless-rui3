@@ -1,0 +1,60 @@
+name: Upstream BSP tags
+
+# Once a week, lists the tags of RAK's three BSP repositories and opens one
+# issue for each tag newer than the one platform.json pins (same major
+# version). Nothing else changes: moving to a new tag is a pull request.
+
+on:
+  schedule:
+    - cron: "30 5 * * 1"
+  workflow_dispatch:
+    inputs:
+      pinned:
+        description: Compare against this upstream tag (default, the one platform.json pins)
+        required: false
+        type: string
+      dry_run:
+        description: Only list the tags in the job summary; open no issue
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  issues: write
+
+# Serialised, so two runs cannot both see no issue and both open one.
+concurrency:
+  group: upstream-tags
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Check upstream tags
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: List newer upstream tags
+        env:
+          PINNED: ${{ inputs.pinned }}
+        run: |
+          python tools/bsp.py upstream ${PINNED:+--pinned-tag "$PINNED"} --json > "$RUNNER_TEMP/newer.json"
+          cat "$RUNNER_TEMP/newer.json"
+
+      # The list API returns every issue at once and exactly as titled; search
+      # can lag behind a just-created issue and matches words, not titles.
+      - name: Open issues
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+        run: |
+          gh issue list --repo "$GITHUB_REPOSITORY" --state all --limit 1000 --json title > "$RUNNER_TEMP/issues.json"
+          dry_run=()
+          if [ "$DRY_RUN" = true ]; then dry_run=(--dry-run); fi
+          python .github/scripts/upstream_issues.py --newer "$RUNNER_TEMP/newer.json" \
+            --issues "$RUNNER_TEMP/issues.json" --repo "$GITHUB_REPOSITORY" "${dry_run[@]}"

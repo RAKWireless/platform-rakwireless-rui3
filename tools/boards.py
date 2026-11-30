@@ -21,6 +21,7 @@ with their defaults.
   python tools/boards.py --tag v4.3.0_400                        # from dist/ tarballs
   python tools/boards.py --tag v4.3.0_400 --git-root ~/src/rui3  # from local clones
   python tools/boards.py --tag v4.3.0_400 --check               # fail if out of date
+  python tools/boards.py --pinned --check                        # the BSP platform.json pins
 """
 
 import argparse
@@ -132,7 +133,7 @@ def _extract(dest, name, data):
             shutil.copyfileobj(data, f)
 
 
-def load_bsp(family, tag, args, workdir):
+def load_bsp(family, tag, revision, args, workdir):
     info = bsp_tool.MCU_FAMILIES[family]
     dest = os.path.join(workdir, family)
     os.makedirs(dest)
@@ -145,10 +146,10 @@ def load_bsp(family, tag, args, workdir):
                                   check=True, capture_output=True).stdout
             _extract(dest, name, data)
     else:
-        archive = os.path.join(args.dist, bsp_tool.asset_name(family, tag))
+        archive = os.path.join(args.dist, bsp_tool.asset_name(family, tag, revision))
         if not os.path.isfile(archive):
-            raise SystemExit("error: %s not found; run `tools/bsp.py package --tag %s` "
-                             "or pass --git-root" % (archive, tag))
+            raise SystemExit("error: %s not found; run `tools/bsp.py package --tag %s` or "
+                             "`tools/bsp.py fetch --tag %s`, or pass --git-root" % (archive, tag, tag))
         with tarfile.open(archive, "r:gz") as tar:
             for member in tar:
                 if member.isfile() and _wanted(member.name):
@@ -307,7 +308,12 @@ def readme_with_blocks(text, blocks):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--tag", required=True, help="upstream tag, e.g. v4.3.0_400")
+    which = parser.add_mutually_exclusive_group(required=True)
+    which.add_argument("--tag", help="upstream tag, e.g. v4.3.0_400")
+    which.add_argument("--pinned", action="store_true",
+                       help="the upstream tag and packaging revision platform.json points at")
+    parser.add_argument("--revision", type=bsp_tool.check_revision, metavar="N",
+                        help="packaging revision of the tarballs in --dist (2 or more)")
     parser.add_argument("--dist", default=os.path.join(PLATFORM_DIR, "dist"),
                         help="folder with the framework tarballs (default: dist/)")
     parser.add_argument("--git-root", help="read the tag from local clones under this folder "
@@ -315,6 +321,10 @@ def main(argv=None):
     parser.add_argument("--check", action="store_true",
                         help="do not write anything; exit 1 if files are out of date")
     args = parser.parse_args(argv)
+    revision = args.revision
+    if args.pinned:
+        pin = bsp_tool.pinned_release()
+        args.tag, revision = pin["tag"], pin["revision"]
 
     boards_dir = os.path.join(PLATFORM_DIR, "boards")
     outputs = collections.OrderedDict()  # path -> (text, eol)
@@ -323,7 +333,7 @@ def main(argv=None):
     workdir = tempfile.mkdtemp(prefix="rui3-boards-")
     try:
         for family, info in bsp_tool.MCU_FAMILIES.items():
-            bsp = load_bsp(family, args.tag, args, workdir)
+            bsp = load_bsp(family, args.tag, revision, args, workdir)
             template_path = os.path.join(boards_dir, FAMILY_TEMPLATE[family] + ".json")
             template = read_json(template_path)[0] if os.path.isfile(template_path) else None
             upstream_ids = bsp.board_ids()
