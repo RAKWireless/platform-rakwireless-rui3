@@ -25,7 +25,7 @@ the core (the nRF52 variant's app_error handlers, for instance).
 import os
 import sys
 
-from SCons.Script import DefaultEnvironment
+from SCons.Script import COMMAND_LINE_TARGETS, DefaultEnvironment
 
 Import("env")
 
@@ -154,9 +154,15 @@ framework_env.Append(CCFLAGS=cfg.warning_flags, ASFLAGS=cfg.warning_flags)
 # Lowercase .s is not filtered here: on Windows the glob would match .S too.
 CORE_SRC_FILTER = "+<*> -<**/*.asm> -<**/*.ASM>"
 
+# What PlatformIO compiles under CORE_SRC_FILTER: its source extensions but
+# .asm. Compared in lower case, since only Windows uses it, where file names
+# match without case.
+COMPILED_EXTENSIONS = (".c", ".cc", ".cpp", ".cxx", ".c++", ".s", ".spp", ".sx")
+
+IS_WINDOWS = sys.platform == "win32"
 
 
-def shadowed_core_sources(core_dir):
+def shadowed_core_sources(core_dir, compiled=None):
     """Core sources the Arduino IDE compiles but never links.
 
     arduino-cli archives core objects into core.a under their file name
@@ -166,6 +172,10 @@ def shadowed_core_sources(core_dir):
     the SDK's modules/nrfx/mdk/system_nrf52840.c replaces RUI3's own copy,
     which changes SystemInit() and the chip errata it applies at boot.
     Excluding the shadowed copies reproduces that.
+
+    Given a list as compiled, the same walk also fills it with every source
+    the build compiles from core_dir (relative paths), for the Windows path
+    check.
     """
     by_name = {}
     for dirpath, dirnames, filenames in os.walk(core_dir):
@@ -173,15 +183,42 @@ def shadowed_core_sources(core_dir):
             if name.endswith((".c", ".cpp", ".S")):
                 rel = os.path.relpath(os.path.join(dirpath, name), core_dir)
                 by_name.setdefault(name, []).append(rel)
+            if compiled is not None and os.path.splitext(name)[1].lower() in COMPILED_EXTENSIONS:
+                compiled.append(os.path.relpath(os.path.join(dirpath, name), core_dir))
     shadowed = []
     for paths in by_name.values():
         paths.sort(key=lambda p: p.split(os.sep))
         shadowed.extend(paths[:-1])
+    if compiled is not None:
+        excluded = set(shadowed)
+        compiled[:] = [path for path in compiled if path not in excluded]
     return sorted(shadowed)
 
 
+compiled_core_sources = [] if IS_WINDOWS else None
 core_filter = CORE_SRC_FILTER + "".join(
-    " -<%s>" % path.replace(os.sep, "/") for path in shadowed_core_sources(CORE_DIR))
+    " -<%s>" % path.replace(os.sep, "/")
+    for path in shadowed_core_sources(CORE_DIR, compiled_core_sources))
+
+# On Windows, the toolchain writes each core source's object file to
+# $BUILD_DIR\FrameworkRUI3\<source>.o, and it cannot open any path over 259
+# characters: ARM's GCC 9-2019-q4 executables carry no manifest declaring
+# long-path support, so Windows keeps the limit for them even with long paths
+# turned on. A deep project folder would make the build fail on one object,
+# with an error about a file that cannot be found or created, so stop first
+# and say what to change.
+# (The variant's own objects, in FrameworkRUI3Variant, are a single folder
+# deep and far shorter.) The IDE's IntelliSense data (the idedata targets)
+# compiles nothing, so it is left to work.
+if IS_WINDOWS and not {"idedata", "__idedata"} & set(COMMAND_LINE_TARGETS):
+    import winpaths  # noqa: E402
+    deepest_source, deepest_folder = winpaths.source_depths(compiled_core_sources)
+    overrun = winpaths.object_path_overrun(
+        env.subst("$BUILD_DIR"), deepest_source, deepest_folder)
+    if overrun > 0:
+        fail(winpaths.object_path_message(
+            env.subst("$PROJECT_BUILD_DIR"), overrun,
+            os.path.basename(env.subst("$PROJECT_DIR"))))
 
 env.Prepend(LIBS=[
     framework_env.BuildLibrary(

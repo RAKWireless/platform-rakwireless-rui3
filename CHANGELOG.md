@@ -42,6 +42,19 @@ as `bsp-<upstream tag>` releases.
   `rfc2217://host:port` for a port shared over the network. PlatformIO reads a `?` in
   `upload_port` as a wildcard, so URL options (`spy://COM5?file=trace.txt`) work only when the
   uploader scripts are run by hand.
+- Windows: the platform stops before downloading a framework package that could not be unpacked
+  because PlatformIO's folders are too deep for Windows' 259-character path limit (with long paths
+  off, the default). The build stops in the same way before compiling when the project's build
+  folder is too deep for the framework's object files. Both messages say what to change: turn on
+  long paths or set a short `PLATFORMIO_CORE_DIR`, and a shorter project path or `build_dir`.
+- BSP packaging leaves STM32CubeWL's `Projects/` folder out of the STM32WLE package: ST's IDE
+  example projects, which the build never reads and which held the package's deepest paths.
+  Images are byte-identical without it. It takes effect with the next BSP packages, revision 2 of
+  `v4.3.0_400`.
+- `tools/bsp.py package` refuses a package that would not install on Windows (paths deeper than
+  150 characters, names that differ only in case, reserved names, forbidden characters, links),
+  and records the deepest path in the release index. It also stops when the upstream archive does
+  not unpack whole, as when names that differ only in case meet on a filesystem that ignores case.
 
 ### Fixed
 

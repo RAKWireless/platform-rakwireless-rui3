@@ -420,7 +420,7 @@ class NotesTest(unittest.TestCase):
             bsp.render_notes(index, self.TAG)
 
     def test_every_patch_has_a_note(self):
-        self.assertEqual(len(bsp_patches.PATCH_NOTES), 2)
+        self.assertEqual(len(bsp_patches.PATCH_NOTES), 3)
         for name, text in bsp_patches.PATCH_NOTES:
             self.assertTrue(name and text.endswith("."), name)
 

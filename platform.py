@@ -1,6 +1,8 @@
+import importlib.util
 import os
 import sys
 
+from platformio.exception import UserSideException
 from platformio.public import PlatformBase
 
 # Framework packages are repackaged upstream BSP tags (see tools/bsp.py) that
@@ -18,6 +20,29 @@ CORE_TO_PACKAGE = {
     "nRF5": "framework-rui3-nrf52",
     "apollo3": "framework-rui3-apollo3",
 }
+
+IS_WINDOWS = sys.platform == "win32"
+
+# The deepest path a framework package may hold, in characters below its root.
+# tools/bsp.py refuses to package anything deeper (its PACKAGE_PATH_BUDGET has
+# the same value, and a test keeps the two equal), so a core folder that fits
+# this budget can unpack every package it makes.
+PACKAGE_PATH_BUDGET = 150
+
+# Packages published before tools/bsp.py held them to that budget and that go
+# past it, by file name, with the length of their deepest path. The first
+# STM32WLE package still holds ST's example projects (STM32CubeWL/Projects),
+# 182 characters deep, so a pin, platform_packages entry or RUI3_BSP_DIST that
+# selects it is checked against that depth instead.
+DEEPER_PACKAGES = {
+    "framework-rui3-stm32wle-v4.3.0_400.tar.gz": 182,
+}
+
+
+class WindowsPathLimitError(UserSideException):
+    """A framework package would not unpack on Windows; raised before the
+    download. PlatformIO prints a UserSideException as its class name and
+    message, without a traceback."""
 
 
 class Rakwirelessrui3Platform(PlatformBase):
@@ -42,7 +67,35 @@ class Rakwirelessrui3Platform(PlatformBase):
             self.packages[CORE_TO_PACKAGE[core]]["optional"] = False
 
         self._apply_bsp_dist_override()
+        if IS_WINDOWS and core in CORE_TO_PACKAGE:
+            self._check_windows_install_path(CORE_TO_PACKAGE[core])
         return super().configure_default_packages(variables, targets)
+
+    def _check_windows_install_path(self, name):
+        # PlatformIO unpacks a package below its cache folder and then moves
+        # it to its packages folder, and with long paths turned off (the
+        # Windows default) Windows refuses any path over 259 characters. Past
+        # that the install fails half-way with an error about a file that
+        # cannot be found, so stop before the download and say what to change.
+        version = self.packages[name].get("version", "")
+        if version.startswith("symlink://"):
+            return  # linked where it is, never unpacked
+        deepest = DEEPER_PACKAGES.get(version.rsplit("/", 1)[-1], PACKAGE_PATH_BUDGET)
+        winpaths = _load_winpaths(self.get_dir())
+        cache_dir = self.config.get("platformio", "cache_dir")
+        packages_dir = self.config.get("platformio", "packages_dir")
+        overrun, kind, folder = max(
+            (winpaths.install_path_overrun(cache_dir, deepest), "cache", cache_dir),
+            (winpaths.package_path_overrun(packages_dir, name, deepest), "packages", packages_dir))
+        if overrun <= 0 or winpaths.long_paths_enabled():
+            return
+        # Only an install unpacks. get_package() looks the spec up among the
+        # installed packages exactly as PlatformIO's installer does before it
+        # downloads anything; here it runs after _apply_bsp_dist_override(),
+        # so it sees the spec that would be installed.
+        if self.get_package(name):
+            return
+        raise WindowsPathLimitError(winpaths.install_path_message(name, folder, overrun, kind))
 
     def _apply_bsp_dist_override(self):
         env_dist = os.environ.get(BSP_DIST_ENV, "").strip()
@@ -79,3 +132,16 @@ class Rakwirelessrui3Platform(PlatformBase):
 
 def _file_url(path):
     return "file://" + path.replace(os.sep, "/")
+
+
+def _load_winpaths(platform_dir):
+    """builder/winpaths.py, loaded by its path.
+
+    Not through sys.path or a "builder" package: one pio process can load the
+    platforms of several projects, and each has a builder folder of its own.
+    """
+    spec = importlib.util.spec_from_file_location(
+        "rakwireless_rui3_winpaths", os.path.join(platform_dir, "builder", "winpaths.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
