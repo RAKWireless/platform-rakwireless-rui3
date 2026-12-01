@@ -1,7 +1,9 @@
 """
 Tests for platform.py's Windows pre-install check. platform.py is loaded with
 small stand-ins for PlatformIO's PlatformBase and UserSideException, and
-winreg is replaced by a stub, so the Windows path runs on any OS.
+winreg is replaced by a stub, so the Windows path runs on any OS. The
+framework packages are those of a release made with the packager's Windows
+checks, whatever platform.json pins at the moment.
 
     python -m unittest discover -s tests
 """
@@ -25,6 +27,9 @@ import bsp  # noqa: E402
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_winpaths import fake_winreg, folder  # noqa: E402
 
+CHECKED_RELEASE = ("v4.3.0_400", 2)
+FIRST_STM32_PACKAGE = bsp.asset_url(bsp.DEFAULT_RELEASE_REPO, "stm32wle", "v4.3.0_400")
+
 
 class UserSideException(Exception):
     pass
@@ -36,6 +41,9 @@ class PlatformBase(object):
     def __init__(self, core, core_dir, installed=(), platform_dir=ROOT, folders=None):
         with open(os.path.join(ROOT, "platform.json")) as f:
             self.packages = json.load(f)["packages"]
+        for family, info in bsp.MCU_FAMILIES.items():
+            self.packages[info["package"]]["version"] = bsp.asset_url(
+                bsp.DEFAULT_RELEASE_REPO, family, *CHECKED_RELEASE)
         self._core = core
         self._installed = set(installed)
         self._platform_dir = platform_dir
@@ -146,6 +154,32 @@ class WindowsInstallCheckTest(unittest.TestCase):
         self.assertTrue(text.startswith("framework-rui3-stm32wle cannot be installed with PlatformIO's "
                                         "packages folder\n  %s\n" % packages))
         self.assertIn("at most 84 characters", text)
+
+    def test_first_stm32_package_is_deeper(self):
+        # Its deepest paths are 182 characters, which leaves 48 for the cache
+        # folder: just enough for the default core folder of the longest
+        # Windows user name (20 characters).
+        default_core = "C:\\Users\\" + "u" * 20 + "\\.platformio"
+        p = self.platform(core_dir=default_core)
+        p.packages["framework-rui3-stm32wle"]["version"] = FIRST_STM32_PACKAGE
+        self.assertTrue(self.configure(p).configured)
+
+        p = self.platform(core_dir=default_core + "x")
+        p.packages["framework-rui3-stm32wle"]["version"] = FIRST_STM32_PACKAGE
+        with self.assertRaises(platform_py.WindowsPathLimitError) as cm:
+            self.configure(p)
+        self.assertIn("which is 49 characters long", str(cm.exception))
+        self.assertIn("at most 48 characters", str(cm.exception))
+
+    def test_first_stm32_package_from_elsewhere(self):
+        # RUI3_BSP_DIST keeps the file name, and so the depth.
+        os.environ[platform_py.BSP_DIST_ENV] = "https://example.invalid/bsp"
+        p = self.platform(core_dir=FITTING_CORE)
+        p.packages["framework-rui3-stm32wle"]["version"] = FIRST_STM32_PACKAGE
+        with self.assertRaises(platform_py.WindowsPathLimitError):
+            self.configure(p)
+        self.assertEqual(p.lookups, [("framework-rui3-stm32wle",
+                                      "https://example.invalid/bsp/framework-rui3-stm32wle-v4.3.0_400.tar.gz")])
 
     def test_fitting_core_folder(self):
         p = self.configure(self.platform(core_dir=FITTING_CORE))

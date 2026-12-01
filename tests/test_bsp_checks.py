@@ -3,6 +3,7 @@ Tests for the Windows-safety checks of `tools/bsp.py package`: path depth
 against PACKAGE_PATH_BUDGET, names that differ only in case, device names,
 forbidden characters and links, on small synthetic trees and member lists.
 The package command runs on a synthetic BSP in place of a GitHub download.
+Also that the upstream archive unpacks whole, which those checks rely on.
 
     python -m unittest discover -s tests
 """
@@ -13,6 +14,7 @@ import json
 import os
 import shutil
 import sys
+import tarfile
 import tempfile
 import unittest
 from unittest import mock
@@ -166,6 +168,42 @@ class TreeMembersTest(unittest.TestCase):
         members = dict(bsp.tree_members(self.root))
         self.assertEqual(members["cores/nRF5/main.c"], "file")
         self.assertEqual(members["cores/nRF5/zz_copy.c"], "hardlink")
+
+
+class UnpackTest(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.mkdtemp(prefix="bsp-unpack-")
+        self.addCleanup(shutil.rmtree, self.dir)
+
+    def test_missing_members(self):
+        write_tree(self.dir, ["cores/Foo/SPI.h", "cores/Foo/b.h"])
+        names = ["cores", "cores/Foo", "cores/Foo/SPI.h", "./cores/Foo/b.h",
+                 "cores/Foo/spi.h", "cores/foo", "cores/foo/b.h"]
+        self.assertEqual(bsp.missing_members(names, self.dir),
+                         ["cores/Foo/spi.h", "cores/foo", "cores/foo/b.h"])
+
+    def test_names_that_differ_in_case(self):
+        # Takes the branch of the filesystem it runs on: Linux tells case
+        # apart, the macOS and Windows runners do not.
+        open(os.path.join(self.dir, "probe"), "w").close()
+        case_sensitive = not os.path.exists(os.path.join(self.dir, "PROBE"))
+        archive = io.BytesIO()
+        with tarfile.open(fileobj=archive, mode="w") as tar:
+            for name in ("src/SPI.h", "src/spi.h"):
+                info = tarfile.TarInfo(name)
+                info.size = len(name)
+                tar.addfile(info, io.BytesIO(name.encode()))
+        archive.seek(0)
+        dest = os.path.join(self.dir, "out")
+        with tarfile.open(fileobj=archive) as tar:
+            if case_sensitive:
+                bsp._safe_extract(tar, dest)
+                self.assertEqual(sorted(os.listdir(os.path.join(dest, "src"))), ["SPI.h", "spi.h"])
+            else:
+                with self.assertRaises(SystemExit) as cm:
+                    bsp._safe_extract(tar, dest)
+                self.assertIn("lost 1 members", str(cm.exception))
+                self.assertIn("\n    src/spi.h\n", str(cm.exception))
 
 
 class PackageCommandTest(unittest.TestCase):

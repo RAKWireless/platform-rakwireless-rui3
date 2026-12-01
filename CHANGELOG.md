@@ -53,7 +53,8 @@ as `bsp-<upstream tag>` releases.
   `v4.3.0_400`.
 - `tools/bsp.py package` refuses a package that would not install on Windows (paths deeper than
   150 characters, names that differ only in case, reserved names, forbidden characters, links),
-  and records the deepest path in the release index.
+  and records the deepest path in the release index. It also stops when the upstream archive does
+  not unpack whole, as when names that differ only in case meet on a filesystem that ignores case.
 
 ### Fixed
 

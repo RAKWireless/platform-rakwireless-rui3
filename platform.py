@@ -26,8 +26,17 @@ IS_WINDOWS = sys.platform == "win32"
 # The deepest path a framework package may hold, in characters below its root.
 # tools/bsp.py refuses to package anything deeper (its PACKAGE_PATH_BUDGET has
 # the same value, and a test keeps the two equal), so a core folder that fits
-# this budget can unpack every package.
+# this budget can unpack every package it makes.
 PACKAGE_PATH_BUDGET = 150
+
+# Packages published before tools/bsp.py held them to that budget and that go
+# past it, by file name, with the length of their deepest path. The first
+# STM32WLE package still holds ST's example projects (STM32CubeWL/Projects),
+# 182 characters deep, so a pin, platform_packages entry or RUI3_BSP_DIST that
+# selects it is checked against that depth instead.
+DEEPER_PACKAGES = {
+    "framework-rui3-stm32wle-v4.3.0_400.tar.gz": 182,
+}
 
 
 class WindowsPathLimitError(UserSideException):
@@ -68,15 +77,16 @@ class Rakwirelessrui3Platform(PlatformBase):
         # Windows default) Windows refuses any path over 259 characters. Past
         # that the install fails half-way with an error about a file that
         # cannot be found, so stop before the download and say what to change.
-        if self.packages[name].get("version", "").startswith("symlink://"):
+        version = self.packages[name].get("version", "")
+        if version.startswith("symlink://"):
             return  # linked where it is, never unpacked
+        deepest = DEEPER_PACKAGES.get(version.rsplit("/", 1)[-1], PACKAGE_PATH_BUDGET)
         winpaths = _load_winpaths(self.get_dir())
         cache_dir = self.config.get("platformio", "cache_dir")
         packages_dir = self.config.get("platformio", "packages_dir")
         overrun, kind, folder = max(
-            (winpaths.install_path_overrun(cache_dir, PACKAGE_PATH_BUDGET), "cache", cache_dir),
-            (winpaths.package_path_overrun(packages_dir, name, PACKAGE_PATH_BUDGET),
-             "packages", packages_dir))
+            (winpaths.install_path_overrun(cache_dir, deepest), "cache", cache_dir),
+            (winpaths.package_path_overrun(packages_dir, name, deepest), "packages", packages_dir))
         if overrun <= 0 or winpaths.long_paths_enabled():
             return
         # Only an install unpacks. get_package() looks the spec up among the

@@ -42,6 +42,7 @@ import hashlib
 import io
 import json
 import os
+import posixpath
 import re
 import shutil
 import subprocess
@@ -195,20 +196,47 @@ def err(msg):
 # Fetching the upstream tree
 # ---------------------------------------------------------------------------
 
+def missing_members(names, dest):
+    """The archive member names that are not under dest with exactly that spelling.
+
+    A filesystem that ignores case (macOS and Windows by default) unpacks
+    SPI.h and spi.h of one folder into a single file, and Foo/ and foo/ into
+    one folder, without any error. The tree left behind would then pass the
+    Windows checks with a file missing, so the loss has to be caught where it
+    happens, while the archive still holds both names.
+    """
+    present = set()
+    for dirpath, dirnames, filenames in os.walk(dest):
+        rel = os.path.relpath(dirpath, dest)
+        prefix = "" if rel == "." else "/".join(rel.split(os.sep)) + "/"
+        present.update(prefix + name for name in dirnames + filenames)
+    return sorted(name for name in (posixpath.normpath(n) for n in names)
+                  if name != "." and name not in present)
+
+
 def _safe_extract(tar, dest):
     if hasattr(tarfile, "data_filter"):
         tar.extractall(dest, filter="data")
-        return
-    dest_real = os.path.realpath(dest)
-    for member in tar.getmembers():
-        target = os.path.realpath(os.path.join(dest, member.name))
-        if not (target == dest_real or target.startswith(dest_real + os.sep)):
-            raise SystemExit("error: archive member escapes destination: %s" % member.name)
-        if member.issym() or member.islnk():
-            link = os.path.realpath(os.path.join(os.path.dirname(target), member.linkname))
-            if not link.startswith(dest_real + os.sep):
-                raise SystemExit("error: archive link escapes destination: %s" % member.name)
-    tar.extractall(dest)
+    else:
+        dest_real = os.path.realpath(dest)
+        for member in tar.getmembers():
+            target = os.path.realpath(os.path.join(dest, member.name))
+            if not (target == dest_real or target.startswith(dest_real + os.sep)):
+                raise SystemExit("error: archive member escapes destination: %s" % member.name)
+            if member.issym() or member.islnk():
+                link = os.path.realpath(os.path.join(os.path.dirname(target), member.linkname))
+                if not link.startswith(dest_real + os.sep):
+                    raise SystemExit("error: archive link escapes destination: %s" % member.name)
+        tar.extractall(dest)
+    lost = missing_members([m.name for m in tar.getmembers()], dest)
+    if lost:
+        raise SystemExit("\n".join(
+            ["error: unpacking the upstream archive lost %d members, most likely names that "
+             "differ only in case, which this filesystem stores as one file or folder:" % len(lost)]
+            + ["    %s" % name for name in lost[:20]]
+            + (["    ... and %d more" % (len(lost) - 20)] if len(lost) > 20 else [])
+            + ["Package with the temporary folder (TMPDIR) on a case-sensitive filesystem, "
+               "as on Linux, where the release workflow packages."]))
 
 
 def _single_root(path):
