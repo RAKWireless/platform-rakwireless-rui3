@@ -14,17 +14,17 @@
     "framework-rui3-stm32wle": {
       "type": "framework",
       "optional": true,
-      "version": "https://github.com/RAKWireless/platform-rakwireless-rui3/releases/download/bsp-v4.3.0_400/framework-rui3-stm32wle-v4.3.0_400.tar.gz"
+      "version": "https://github.com/RAKWireless/platform-rakwireless-rui3/releases/download/bsp-v4.3.0_400-2/framework-rui3-stm32wle-v4.3.0_400-2.tar.gz"
     },
     "framework-rui3-nrf52": {
       "type": "framework",
       "optional": true,
-      "version": "https://github.com/RAKWireless/platform-rakwireless-rui3/releases/download/bsp-v4.3.0_400/framework-rui3-nrf52-v4.3.0_400.tar.gz"
+      "version": "https://github.com/RAKWireless/platform-rakwireless-rui3/releases/download/bsp-v4.3.0_400-2/framework-rui3-nrf52-v4.3.0_400-2.tar.gz"
     },
     "framework-rui3-apollo3": {
       "type": "framework",
       "optional": true,
-      "version": "https://github.com/RAKWireless/platform-rakwireless-rui3/releases/download/bsp-v4.3.0_400/framework-rui3-apollo3-v4.3.0_400.tar.gz"
+      "version": "https://github.com/RAKWireless/platform-rakwireless-rui3/releases/download/bsp-v4.3.0_400-2/framework-rui3-apollo3-v4.3.0_400-2.tar.gz"
     },
     "toolchain-gccarmnoneeabi": {
       "type": "toolchain",

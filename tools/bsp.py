@@ -4,7 +4,7 @@ Build, pin, fetch and check the RUI3 framework packages used by this platform.
 
 The upstream RUI3 BSP repositories ship no PlatformIO manifest, so each
 upstream release tag is repackaged once: the tag's source tree, a package.json,
-and the compatibility patches from bsp_patches.py, as one .tar.gz per MCU
+and the changes from bsp_patches.py, as one .tar.gz per MCU
 family. The tarballs are published as assets of a "bsp-<upstream tag>" GitHub
 release of this repository, and platform.json points at those assets.
 
@@ -913,8 +913,8 @@ def render_notes(index, tag, revision=None, repo=DEFAULT_RELEASE_REPO):
     lines += [
         "",
         "Each package is the upstream tag's source tree with a PlatformIO `package.json` and %s "
-        "compatibility patch%s:" % (_NUMBERS[count] if count < len(_NUMBERS) else count,
-                                    "" if count == 1 else "es"),
+        "change%s:" % (_NUMBERS[count] if count < len(_NUMBERS) else count,
+                       "" if count == 1 else "s"),
         "",
     ]
     lines += ["- **%s:** %s" % (name, text) for name, text in bsp_patches.PATCH_NOTES]
