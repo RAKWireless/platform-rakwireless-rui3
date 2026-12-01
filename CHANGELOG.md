@@ -47,10 +47,11 @@ as `bsp-<upstream tag>` releases.
   off, the default). The build stops in the same way before compiling when the project's build
   folder is too deep for the framework's object files. Both messages say what to change: turn on
   long paths or set a short `PLATFORMIO_CORE_DIR`, and a shorter project path or `build_dir`.
-- BSP packaging leaves STM32CubeWL's `Projects/` folder out of the STM32WLE package: ST's IDE
-  example projects, which the build never reads and which held the package's deepest paths.
-  Images are byte-identical without it. It takes effect with the next BSP packages, revision 2 of
-  `v4.3.0_400`.
+- The framework packages are revision 2 of `v4.3.0_400` (release `bsp-v4.3.0_400-2`, package
+  version `4.3.0+400.2`), repackaged from the same upstream sources. The STM32WLE package leaves
+  out STM32CubeWL's `Projects/` folder: ST's IDE example projects, which the build never reads
+  and which held the package's deepest paths (182 characters, 137 without them). Images are
+  byte-identical. An existing install is replaced on the next build.
 - `tools/bsp.py package` refuses a package that would not install on Windows (paths deeper than
   150 characters, names that differ only in case, reserved names, forbidden characters, links),
   and records the deepest path in the release index. It also stops when the upstream archive does

@@ -392,7 +392,7 @@ class NotesTest(unittest.TestCase):
         self.assertIn("| `framework-rui3-nrf52` | `4.3.0+400` | "
                       "[RAK-nRF52-RUI](https://github.com/RAKWireless/RAK-nRF52-RUI/tree/v4.3.0_400) | "
                       "`0123456789ab` | `%s` |" % ("f" * 64), notes)
-        self.assertIn("and %s compatibility patches:" % bsp._NUMBERS[len(bsp_patches.PATCH_NOTES)], notes)
+        self.assertIn("and %s changes:" % bsp._NUMBERS[len(bsp_patches.PATCH_NOTES)], notes)
         for name, text in bsp_patches.PATCH_NOTES:
             self.assertIn("- **%s:** %s" % (name, text), notes)
         self.assertIn("`tools/bsp.py package --tag v4.3.0_400 --git-root <clones>`", notes)
