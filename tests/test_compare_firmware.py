@@ -73,6 +73,26 @@ class CollectTest(TempDirTest):
             "firmware.bin", "firmware.elf", "firmware.hex", "firmware_Nonsecure_OTA_Package_UART.bin"])
         self.assertTrue(os.path.isfile(self.path("out", "system-info", "rak4631", "firmware.zip")))
 
+    def test_several_folders(self):
+        write(self.path("examples", "system-info", ".pio", "build", "rak3172", "firmware.bin"), b"a")
+        write(self.path("projects", "file-paths", ".pio", "build", "rak3172", "firmware.bin"), b"b")
+        with contextlib.redirect_stdout(io.StringIO()):
+            status = compare_firmware.main(["collect", "--out", self.path("out"),
+                                            self.path("examples"), self.path("projects")])
+        self.assertEqual(status, 0)
+        self.assertEqual(sorted(os.listdir(self.path("out"))), ["file-paths", "system-info"])
+
+    def test_same_project_name_in_two_folders(self):
+        write(self.path("examples", "system-info", ".pio", "build", "rak3172", "firmware.bin"), b"a")
+        write(self.path("projects", "system-info", ".pio", "build", "rak3172", "firmware.bin"), b"b")
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            status = compare_firmware.main(["collect", "--out", self.path("out"),
+                                            self.path("examples"), self.path("projects")])
+        self.assertEqual(status, 1)
+        self.assertIn("system-info", stderr.getvalue())
+        self.assertFalse(os.path.exists(self.path("out")))
+
     def test_ota_pattern(self):
         self.assertTrue(compare_firmware.is_image("firmware_Nonsecure_OTA_Package_UART.bin"))
         self.assertFalse(compare_firmware.is_image("firmware_Nonsecure_OTA_Package_BLE.bin"))
