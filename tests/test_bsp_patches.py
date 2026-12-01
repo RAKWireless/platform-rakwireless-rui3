@@ -4,7 +4,8 @@ Tests for tools/bsp_patches.py.
 The FUOTA guards are checked by building the 4.x BSPs with SUPPORT_FUOTA;
 these tests cover the app.h patch on a small BSP-shaped tree, and check with
 the host C preprocessor that a sketch's own app.h no longer replaces the
-variant's inside ruiTop.h.
+variant's inside ruiTop.h. They also cover the prune of STM32CubeWL's
+Projects/ folder.
 
     python -m unittest discover -s tests
 """
@@ -124,6 +125,62 @@ class VariantAppPatchTest(unittest.TestCase):
         out = self.preprocess()
         self.assertIn('#define VARIANT_APP "WisCore_RAK4631_Board"', out)
         self.assertNotIn("SKETCH_APP", out)
+
+
+CUBEWL = os.path.join("cores", "STM32WLE", "external", "STM32CubeWL")
+PROJECTS = os.path.join(CUBEWL, "Projects")
+
+
+class PruneTest(unittest.TestCase):
+    def setUp(self):
+        self.root = tempfile.mkdtemp(prefix="bsp-prune-")
+        self.addCleanup(shutil.rmtree, self.root)
+        self.log = []
+
+    def make_stm32(self):
+        for rel in (os.path.join(PROJECTS, "Release_Notes.html"),
+                    os.path.join(PROJECTS, "NUCLEO-WL55JC", "Examples", "LICENSE.md"),
+                    os.path.join(PROJECTS, "NUCLEO-WL55JC", "Examples", "ADC", "EWARM", "Project.ewp"),
+                    os.path.join(CUBEWL, "LICENSE.md"),
+                    os.path.join(CUBEWL, "Drivers", "STM32WLxx_HAL_Driver", "LICENSE.md"),
+                    os.path.join(CUBEWL, "Drivers", "STM32WLxx_HAL_Driver", "Src", "hal.c")):
+            write(os.path.join(self.root, rel), "x\n")
+
+    def remaining(self):
+        return sorted(os.path.relpath(os.path.join(d, f), self.root)
+                      for d, _, names in os.walk(self.root) for f in names)
+
+    def test_removes_projects_only(self):
+        self.make_stm32()
+        removed = bsp_patches.prune_unused(self.root, "STM32WLE", log=self.log.append)
+        self.assertEqual(removed, [PROJECTS])
+        self.assertEqual(self.log, ["  removed %s (3 files)" % PROJECTS])
+        self.assertEqual(self.remaining(), sorted([
+            os.path.join(CUBEWL, "LICENSE.md"),
+            os.path.join(CUBEWL, "Drivers", "STM32WLxx_HAL_Driver", "LICENSE.md"),
+            os.path.join(CUBEWL, "Drivers", "STM32WLxx_HAL_Driver", "Src", "hal.c"),
+        ]))
+
+    def test_other_cores_are_left_alone(self):
+        self.make_stm32()
+        for core in ("nRF5", "apollo3"):
+            self.assertEqual(bsp_patches.prune_unused(self.root, core, log=self.log.append), [])
+        self.assertEqual(self.log, [])
+        self.assertTrue(os.path.isdir(os.path.join(self.root, PROJECTS)))
+
+    def test_missing_folder_is_reported(self):
+        write(os.path.join(self.root, CUBEWL, "LICENSE.md"), "x\n")
+        self.assertEqual(bsp_patches.prune_unused(self.root, "STM32WLE", log=self.log.append), [])
+        self.assertEqual(self.log, ["  warning: folder to prune not found: %s" % PROJECTS])
+
+    def test_apply_all_prunes(self):
+        self.make_stm32()
+        bsp_patches.apply_all(self.root, "STM32WLE", log=self.log.append)
+        self.assertFalse(os.path.exists(os.path.join(self.root, PROJECTS)))
+        self.assertIn("  removed %s (3 files)" % PROJECTS, self.log)
+
+    def test_prune_has_a_note(self):
+        self.assertTrue(any("Projects/" in name for name, _ in bsp_patches.PATCH_NOTES))
 
 if __name__ == "__main__":
     unittest.main()

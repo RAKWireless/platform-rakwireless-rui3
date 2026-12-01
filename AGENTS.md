@@ -56,6 +56,7 @@ actionlint
 - `builder/stm32_ymodem.py` — STM32WLE serial upload over YMODEM (replaces RAK's uploader_ymodem.py)
 - `builder/apollo3_ota.py` — Apollo3 OTA package and serial upload over AMOTA (replaces the BSP's ota_binary_converter.py and apollo3_uart_update_script.py)
 - `builder/rui3_serial.py` — opening the upload port for the three uploaders: `open_port()` (pyserial's `serial_for_url`, so `spy://` and `rfc2217://` work too, but not URL options in `upload_port`: PlatformIO takes a port with `?`, `*` or `[` for a wildcard pattern; a missing port is retried until the caller's deadline, a refused one for 2 s only), `open_error()` (says whether the port is held by another program, missing, or not permitted), `snapshot()` (ports with their USB ids)
+- `builder/winpaths.py` — Windows path limits, pure Python: `long_paths_enabled()` (the `LongPathsEnabled` registry value), and the arithmetic behind two stops on Windows. `platform.py` (which loads it by file path) stops before installing a framework package that would not unpack below PlatformIO's cache or packages folder with long paths off. `rui3.py` stops before compiling when a core object path, `<build_dir>\FrameworkRUI3\<source>.o`, would pass 259 characters, even with long paths on: the GCC 9-2019-q4 executables carry no long-path manifest. Both messages say what to change
 - `tools/bsp.py` — Repackages upstream BSP tags into framework tarballs (`package`) and points `platform.json` at them (`pin`)
 - `tools/bsp_patches.py` — Compatibility patches applied while repackaging (tested in `tests/test_bsp_patches.py`)
 - `tools/boards.py` — Generates `boards/*.json`, the board list in `platform.json`, and the two generated blocks of `README.md` (board table, board options); the rest of the README is written by hand
@@ -194,9 +195,18 @@ Standalone use: `python builder/nrf52_dfu.py upload --port /dev/ttyACM0 [--hwid 
 Upstream BSPs have no `package.json`, so `tools/bsp.py package` repackages each tag:
 1. Export the tag (GitHub archive or local clone), check that `cores/<core>` exists
 2. Apply `tools/bsp_patches.py`; CRLF is normalised to LF before matching (STM32 BSP uses CRLF):
+   - **Prune** (`prune_unused`, first): `cores/STM32WLE/external/STM32CubeWL/Projects/` is removed. These are ST's example projects for the NUCLEO-WL55JC: 5,390 files, no sources, nothing in the build refers to them. They held the deepest paths of any package (182 characters, against 137 without them), which limited the Windows core folder to 41 characters with long paths off. Images built with and without the folder are byte-identical.
    - FUOTA guards for `LmhpFragmentation.c`, `LmhpClockSync.c`, `LmhpRemoteMcastSetup.c` (`#ifdef LORA_STACK_104` for `IsTxPending` / `LmHandlerSend`)
    - **app.h**: `ruiTop.h` (included by `Arduino.h`) reaches the variant's `app.h` with `#include "app.h"`. arduino-cli never puts the sketch folder on the include path, PlatformIO puts `src/` and `include/` on it, so a sketch's own `app.h` (22 of the 27 sketches in RAK's RUI3-Best-Practice repo have one) was pulled into the BSP headers and broke the build. No include order fixes both, so `ruiTop.h` includes `rui3_variant_app.h` instead, a one-line file added to every variant that includes the `app.h` next to it (quoted includes look in the including file's folder first).
 3. Write `package.json` (`name`, `version` `X.Y.Z+BUILD`, upstream tag and commit)
+   - Before anything is written, every member is checked for Windows, and the family fails with the list of offending paths:
+     - depth: no path deeper than `PACKAGE_PATH_BUDGET` (150 characters below the package root, the same constant as in `platform.py`, and a test keeps the two equal), and no folder deeper than 138, so that an 8.3 name still fits;
+     - names that differ only in case within a folder;
+     - reserved names (`CON`, `NUL`, `COM1`, …, also with an extension);
+     - forbidden characters, and names ending in a dot or a space;
+     - links, FIFOs and sockets.
+
+     The index records `deepest_path` (path and length).
 4. Write a reproducible `.tar.gz` (fixed mtimes and owners) plus `.sha256`, and a `bsp-<tag>.json` index. The same tag and code give the same members on every host, but not always the same `.gz` bytes (Fedora's Python links zlib-ng, Ubuntu's classic zlib), so packages are compared with `bsp.py compare`, never by `.tar.gz` hash.
 5. A packaging revision (`--revision N`, N ≥ 2) repackages a tag that already has a release: release `bsp-<tag>-N`, asset names with the same suffix, package version `X.Y.Z+BUILD.N`, and `packaging_revision` in `package.json` and the index. It always covers all three families, so `bsp.py pinned` can insist that the three URLs in `platform.json` name one release.
 6. `PATCH_NOTES` in `tools/bsp_patches.py` holds one user-facing line per patch; `bsp.py notes` lists them in every BSP release, so a new patch needs a line there.

@@ -39,6 +39,7 @@ Standard library only, so it runs unchanged on Linux, macOS and Windows
 import argparse
 import gzip
 import hashlib
+import io
 import json
 import os
 import re
@@ -82,6 +83,29 @@ MCU_FAMILIES = {
         "keywords": ["rui3", "rakwireless", "apollo3", "rak11720", "lorawan", "ble"],
     },
 }
+
+# The deepest path a package may hold, in characters below its root. PlatformIO
+# unpacks a package into <core folder>\.cache\tmp\pkg-installing-XXXXXXXX\, 36
+# characters below its core folder, and with long paths turned off (the
+# Windows default) no path may exceed 259 characters. This budget leaves
+# 259 - 36 - 150 = 73 characters for the core folder: with the default
+# C:\Users\<user>\.platformio, user names of up to 52 characters. platform.py
+# holds the same value, to stop before an install that would fail.
+PACKAGE_PATH_BUDGET = 150
+# Windows creates a folder only if an 8.3 file name (12 characters) would
+# still fit below it, so folders get 12 characters less than files.
+WINDOWS_FOLDER_RESERVE = 12
+
+# Device names that Windows reserves in every folder, also with an extension
+# (NUL.txt and nul.tar.gz both open the NUL device), as listed in Microsoft's
+# "Naming Files, Paths, and Namespaces"; compared without case.
+WINDOWS_RESERVED_NAMES = frozenset(
+    ["CON", "PRN", "AUX", "NUL"]
+    + ["COM" + c for c in "0123456789\u00b9\u00b2\u00b3"]
+    + ["LPT" + c for c in "0123456789\u00b9\u00b2\u00b3"])
+# Characters a Windows file name cannot hold. The backslash is a separator
+# there, so a name containing one would unpack into another folder.
+WINDOWS_FORBIDDEN_CHARS = frozenset('<>:"|?*\\') | frozenset(chr(c) for c in range(32))
 
 TAG_RE = re.compile(r"^v(\d+)\.(\d+)\.(\d+)_(\d+)$")
 # bsp-<upstream tag>, or bsp-<upstream tag>-<revision> for a repackaging. The
@@ -266,6 +290,121 @@ def write_manifest(root, family, tag, commit, revision=None):
     return manifest
 
 
+def _tree_entries(root):
+    """(path on disk, member name) for everything under root, in archive order."""
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames.sort()
+        rel_dir = os.path.relpath(dirpath, root)
+        for name in sorted(dirnames) + sorted(filenames):
+            full = os.path.join(dirpath, name)
+            arcname = name if rel_dir == "." else "/".join(rel_dir.split(os.sep) + [name])
+            yield full, arcname
+
+
+def tree_members(root):
+    """The members write_tarball() would write for root: [(name, type)].
+
+    The types are those of tar_members() ("file", "dir", "symlink",
+    "hardlink"). They come from tarfile itself, which turns a symbolic link
+    into a link member and a second name of a hard-linked file into a hardlink
+    member, so the list matches the archive without writing it.
+    """
+    members = []
+    with tarfile.open(fileobj=io.BytesIO(), mode="w", format=tarfile.PAX_FORMAT) as dry_run:
+        for full, arcname in _tree_entries(root):
+            info = dry_run.gettarinfo(full, arcname)
+            # gettarinfo() returns None for what tar cannot store (a socket).
+            kind = "unsupported" if info is None else _TYPE_NAMES.get(info.type, repr(info.type))
+            members.append((arcname, kind))
+    return members
+
+
+def deepest_path(names):
+    """{"path", "length"} of the longest of names (the first in sorted order on a tie)."""
+    path = min(names, key=lambda n: (-len(n), n))
+    return {"path": path, "length": len(path)}
+
+
+def windows_problems(members, budget=PACKAGE_PATH_BUDGET):
+    """What would keep a package from unpacking on Windows.
+
+    members is [(name, type)] as from tree_members(). Returns
+    {kind: [offending paths]} for the kinds that occur:
+      "depth"      files longer than budget, folders longer than budget less
+                   WINDOWS_FOLDER_RESERVE (with their length; folders end
+                   with "/");
+      "case"       names that differ only in case within one folder, which a
+                   Windows folder cannot hold side by side;
+      "reserved"   device names (CON, NUL, COM1, ... also with an extension);
+      "characters" names with a character Windows forbids, or ending in a dot
+                   or a space (Windows drops those, so two names could meet);
+      "links"      symbolic and hard links, or anything but files and folders:
+                   unpacking them on Windows needs privileges or fails.
+    Every folder of a path is checked too, also when the list has no member
+    for it.
+    """
+    problems = {}
+
+    def add(kind, entry):
+        problems.setdefault(kind, []).append(entry)
+
+    files, folders = set(), set()
+    for name, kind in members:
+        name = name.rstrip("/")
+        parts = name.split("/")
+        folders.update("/".join(parts[:i]) for i in range(1, len(parts)))
+        (folders if kind == "dir" else files).add(name)
+        if kind not in ("file", "dir"):
+            add("links", "%s (%s)" % (name, kind))
+    for path in files:
+        if len(path) > budget:
+            add("depth", "%d %s" % (len(path), path))
+    for path in folders:
+        if len(path) > budget - WINDOWS_FOLDER_RESERVE:
+            add("depth", "%d %s/" % (len(path), path))
+
+    by_folder = {}
+    for path in sorted(files | folders):
+        folder, _, base = path.rpartition("/")
+        by_folder.setdefault((folder, base.lower()), []).append(path)
+        if base.split(".", 1)[0].upper() in WINDOWS_RESERVED_NAMES:
+            add("reserved", path)
+        if any(c in WINDOWS_FORBIDDEN_CHARS for c in base) or base.endswith((".", " ")):
+            add("characters", repr(path) if any(ord(c) < 32 for c in base) else path)
+    for names in by_folder.values():
+        if len(names) > 1:
+            add("case", ", ".join(names))
+
+    if "depth" in problems:
+        problems["depth"].sort(key=lambda e: (-int(e.split(" ", 1)[0]), e))
+    return problems
+
+
+_PROBLEM_TITLES = (
+    ("depth", "paths deeper than %d characters (folders %d)"),
+    ("case", "names that differ only in case within one folder"),
+    ("reserved", "Windows device names"),
+    ("characters", "characters Windows forbids, or a name ending in a dot or a space"),
+    ("links", "links, or entries that are neither files nor folders"),
+)
+
+
+def describe_windows_problems(problems, budget=PACKAGE_PATH_BUDGET, max_listed=20):
+    """windows_problems() as indented text lines, at most max_listed per kind."""
+    lines = []
+    for kind, title in _PROBLEM_TITLES:
+        entries = problems.get(kind)
+        if not entries:
+            continue
+        if kind == "depth":
+            title = title % (budget, budget - WINDOWS_FOLDER_RESERVE)
+        lines.append("  %s (%d):" % (title, len(entries)))
+        lines.extend("    %s" % e for e in entries[:max_listed])
+        if len(entries) > max_listed:
+            lines.append("    ... and %d more" % (len(entries) - max_listed))
+    return lines
+
+
 def write_tarball(root, out_path, mtime):
     """Create a reproducible .tar.gz of root's contents (no top-level folder)."""
     def normalise(info):
@@ -282,13 +421,8 @@ def write_tarball(root, out_path, mtime):
     with open(tmp_path, "wb") as raw, \
             gzip.GzipFile(filename="", mode="wb", fileobj=raw, mtime=0, compresslevel=6) as gz, \
             tarfile.open(fileobj=gz, mode="w", format=tarfile.PAX_FORMAT) as tar:
-        for dirpath, dirnames, filenames in os.walk(root):
-            dirnames.sort()
-            rel_dir = os.path.relpath(dirpath, root)
-            for name in sorted(dirnames) + sorted(filenames):
-                full = os.path.join(dirpath, name)
-                arcname = name if rel_dir == "." else "/".join(rel_dir.split(os.sep) + [name])
-                tar.add(full, arcname=arcname, recursive=False, filter=normalise)
+        for full, arcname in _tree_entries(root):
+            tar.add(full, arcname=arcname, recursive=False, filter=normalise)
     os.replace(tmp_path, out_path)
 
 
@@ -339,6 +473,18 @@ def cmd_package(args):
                 log("  patched %s" % path)
             manifest = write_manifest(root, family, args.tag, commit, revision)
 
+            # Checked on the member list before anything is written, so a
+            # package that would not unpack on Windows leaves no tarball.
+            members = tree_members(root)
+            problems = windows_problems(members)
+            if problems:
+                raise SystemExit("\n".join(
+                    ["error: %s @ %s would not unpack on Windows:" % (info["package"], args.tag)]
+                    + describe_windows_problems(problems)))
+            deepest = deepest_path([name for name, _ in members])
+            log("  %d members, Windows-safe; deepest path %d characters: %s"
+                % (len(members), deepest["length"], deepest["path"]))
+
             out_path = os.path.join(out_dir, asset_name(family, args.tag, revision))
             log("  writing %s" % os.path.relpath(out_path))
             write_tarball(root, out_path, mtime)
@@ -357,6 +503,7 @@ def cmd_package(args):
             "size": os.path.getsize(out_path),
             "sha256": digest,
             "url": asset_url(args.repo, family, args.tag, revision),
+            "deepest_path": deepest,
         }
         if revision is not None:
             index[family]["packaging_revision"] = revision

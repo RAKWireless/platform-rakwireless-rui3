@@ -6,14 +6,22 @@ Every patch is a plain text substitution or a small added file, so it is safe
 to run on any BSP version: if the original text is missing, either the patch is
 already in place (the replacement text is present) or upstream changed the
 file, in which case a warning is reported and the file is left as it was.
+
+Before the patches, folders the build never reads are removed (prune_unused),
+when their paths are too deep to unpack on Windows.
 """
 
 import os
+import shutil
 
 # One line per patch for users, in the order apply_all() applies them. The
 # release notes of every BSP release list these lines (tools/bsp.py notes), so
 # a new or changed patch needs its line here too.
 PATCH_NOTES = [
+    ("STM32CubeWL `Projects/`", "ST's IDE example projects are left out of the STM32WLE package "
+                                "(no sources, and nothing in the build uses them), so every path "
+                                "is short enough to unpack on Windows; links to them in ST's "
+                                "documentation inside the package no longer resolve."),
     ("FUOTA", "guards in the LoRaWAN FUOTA package sources, so they compile with the LoRaMac "
               "version the 4.x BSPs ship."),
     ("`app.h`", "the BSP headers reach the variant's own `app.h` even when the sketch has a "
@@ -188,7 +196,46 @@ def apply_variant_app_patch(bsp_root, core_dir, log=print):
     return changed
 
 
+# ST's STM32CubeWL package keeps its example projects for the NUCLEO-WL55JC
+# board in Projects/: IAR, Keil and STM32CubeIDE project files, CubeMX .ioc
+# files, linker scripts and the examples' headers, about 5,400 files and 44 MB,
+# with no C sources. No recipe, include path or source refers to the folder, so
+# the build never reads it, but it holds the deepest paths of any BSP package:
+# up to 182 characters below the package root, against 137 for the deepest
+# file left in the STM32WLE package without it. PlatformIO unpacks a package
+# 36 characters below its core folder, and with long paths turned off (the
+# Windows default) no path may exceed 259 characters, so those files alone
+# limited the core folder, normally C:\Users\<user>\.platformio, to 41
+# characters.
+PRUNED_FOLDERS = {
+    "STM32WLE": [os.path.join("cores", "STM32WLE", "external", "STM32CubeWL", "Projects")],
+}
+
+
+def prune_unused(bsp_root, core_dir, log=print):
+    """Remove the folders of PRUNED_FOLDERS for this core.
+
+    Returns the removed folders, relative to bsp_root. A folder that is
+    already gone is reported, since upstream may have moved it.
+    """
+    removed = []
+    for rel in PRUNED_FOLDERS.get(core_dir, []):
+        path = os.path.join(bsp_root, rel)
+        if not os.path.isdir(path):
+            log("  warning: folder to prune not found: %s" % rel)
+            continue
+        count = sum(len(files) for _, _, files in os.walk(path))
+        shutil.rmtree(path)
+        log("  removed %s (%d files)" % (rel, count))
+        removed.append(rel)
+    return removed
+
+
 def apply_all(bsp_root, core_dir, log=print):
-    """Apply every compatibility patch; returns the modified files."""
+    """Prune unused folders, then apply every compatibility patch.
+
+    Returns the modified files; the pruned folders are logged as they go.
+    """
+    prune_unused(bsp_root, core_dir, log=log)
     return (apply_fuota_patches(bsp_root, core_dir, log=log)
             + apply_variant_app_patch(bsp_root, core_dir, log=log))
