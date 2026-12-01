@@ -386,6 +386,11 @@ board's settings, which can still name the firmware the board had before. `AT+VE
 - Every change is built on Linux, Windows, an Intel Mac and an Apple Silicon Mac, and the four give
   byte-identical firmware. Uploads to all three MCU families have been tested on Linux and on
   Windows 11; on macOS they are untested so far.
+- Code that uses `__FILE__` (as `assert()` does) puts its file's path into the firmware.
+  PlatformIO names the project's `.cpp` and `.c` files, its `lib/` folder and the libraries it
+  downloads relative to the project, so that firmware does not depend on where the project is.
+  A sketch's `.ino` files and libraries outside the project folder are named by their full path,
+  so firmware that uses `__FILE__` in them differs from one folder or machine to another.
 
 ## Development
 

@@ -126,9 +126,25 @@ jobs:
       - name: Build lorawan-otaa
         run: pio run -d examples/lorawan-otaa
 
+      # A second build of unchanged sources must do nothing: a command that
+      # comes out differently from one build to the next (through a response
+      # file, or a path) would rebuild every time.
+      - name: Build lorawan-otaa again
+        run: |
+          pio run -d examples/lorawan-otaa | tee "$RUNNER_TEMP/rebuild.log"
+          if grep -E "^(Compiling|Archiving|Indexing|Linking|Building \.pio)" "$RUNNER_TEMP/rebuild.log"; then
+            echo "::error::The second build of lorawan-otaa rebuilt the files above."
+            exit 1
+          fi
+
+      # Firmware holding __FILE__ of a project source and of a library, so the
+      # comparison below sees how each OS names them.
+      - name: Build the file-paths probe
+        run: pio run -d tests/projects/file-paths
+
       - name: Collect the images
         if: ${{ !cancelled() }}
-        run: python .github/scripts/compare_firmware.py collect --out "$RUNNER_TEMP/firmware" examples
+        run: python .github/scripts/compare_firmware.py collect --out "$RUNNER_TEMP/firmware" examples tests/projects
 
       - name: Upload the images
         if: ${{ !cancelled() }}
@@ -156,11 +172,13 @@ jobs:
           pattern: firmware-*
           path: ${{ runner.temp }}/artifacts
 
-      # Report only: Windows path strings in the images are still expected to
-      # differ. With --strict this step would fail on any difference.
-      # --expect lists the build matrix's runners, so a runner whose job
-      # stopped before uploading its images shows as missing.
+      # Fails when an image differs between runners or is missing: the same
+      # commit builds byte-identical firmware on every OS. --expect lists the
+      # build matrix's runners, so a runner whose job stopped before uploading
+      # its images shows as missing. An explicit bash runs with pipefail, so
+      # the comparison's exit status survives the tee.
       - name: Compare
+        shell: bash
         run: |
-          python .github/scripts/compare_firmware.py compare "$RUNNER_TEMP/artifacts" \
+          python .github/scripts/compare_firmware.py compare "$RUNNER_TEMP/artifacts" --strict \
             --expect ubuntu-latest,windows-latest,macos-15-intel,macos-15 | tee -a "$GITHUB_STEP_SUMMARY"

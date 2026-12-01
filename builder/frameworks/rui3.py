@@ -144,6 +144,17 @@ elif family["arch"] == "apollo3":
 # ~/.platformio path. Make those paths relative to the package root.
 env.Append(CCFLAGS=["-fmacro-prefix-map=%s=." % FRAMEWORK_DIR])
 
+# On Windows PlatformIO passes a command through a response file only when it
+# is longer than 7,679 characters, and only there does it turn backslashes into
+# forward slashes. nRF52 and Apollo3 commands are always longer; STM32WLE ones
+# (about 7,500 characters on a CI runner) are not, so __FILE__ came out as
+# src\main.cpp and .\cores\... there, and the image differed from the one
+# built on Linux and macOS. A limit of 0 sends every compile, assemble and
+# link through a response file. SCons computes a target's signature from the
+# command before the response file is substituted, so nothing rebuilds.
+if sys.platform == "win32":
+    env.Replace(MAXLINELENGTH=0)
+
 # The recipes compile with -w. Keep that for BSP sources only, so warnings in
 # the project's own code are still reported.
 framework_env = env.Clone()

@@ -7,13 +7,14 @@ every OS. This reports where it does not, and helps tell path strings (a
 build folder or a __FILE__ that differs between hosts) from a real code
 difference.
 
-  collect   copy the images of every example build into one folder
+  collect   copy the images of every project build under some folders into one folder
   compare   compare the collected folders of several runners
 
-  python .github/scripts/compare_firmware.py collect --out firmware examples
+  python .github/scripts/compare_firmware.py collect --out firmware examples tests/projects
   python .github/scripts/compare_firmware.py compare artifacts [--strict]
 
-`collect` writes <out>/<example>/<environment>/<image>. `compare` takes a
+`collect` writes <out>/<project>/<environment>/<image>; the projects of the
+folders it is given need different names. `compare` takes a
 folder holding one such folder per runner (as actions/download-artifact
 writes them, named firmware-<runner>) and prints a Markdown report. It exits 0
 unless --strict is given and an image differs or is missing.
@@ -239,8 +240,8 @@ def compare(root, expected=()):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sub = parser.add_subparsers(dest="command", required=True)
-    p = sub.add_parser("collect", help="copy the example builds' images into one folder")
-    p.add_argument("examples", help="folder holding the example projects")
+    p = sub.add_parser("collect", help="copy the project builds' images into one folder")
+    p.add_argument("folders", nargs="+", help="folders holding the projects")
     p.add_argument("--out", required=True, help="destination folder")
     p = sub.add_parser("compare", help="compare the collected images of several runners")
     p.add_argument("root", help="folder holding one firmware-<runner> folder per runner")
@@ -250,7 +251,14 @@ def main(argv=None):
     args = parser.parse_args(argv)
 
     if args.command == "collect":
-        count = collect(args.out, args.examples)
+        built = [name for folder in args.folders for name in sorted(os.listdir(folder))
+                 if os.path.isdir(os.path.join(folder, name, ".pio", "build"))]
+        clashes = sorted({name for name in built if built.count(name) > 1})
+        if clashes:
+            print("error: more than one folder has a built project named %s" % ", ".join(clashes),
+                  file=sys.stderr)
+            return 1
+        count = sum(collect(args.out, folder) for folder in args.folders)
         print("collected %d files into %s" % (count, args.out))
         return 0 if count else 1
     differing, report = compare(args.root, [r for r in args.expect.split(",") if r])
