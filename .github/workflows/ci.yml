@@ -117,11 +117,13 @@ jobs:
 
       # What the build runs on. The toolchain for macOS may be an Intel build
       # that Apple Silicon runs under Rosetta; on Windows, the long-path
-      # setting decides which paths Python can open.
+      # setting decides which paths Python can open. python -I leaves the
+      # current folder out of the import path, where this repository's
+      # platform.py would hide Python's platform module.
       - name: Diagnostics
         run: |
           uname -m
-          python -c 'import platform; print(platform.platform())'
+          python -I -c 'import platform; print(platform.platform())'
           toolchain="$HOME/.platformio/packages/toolchain-gccarmnoneeabi"
           case "$RUNNER_OS" in
             macOS) file "$toolchain/bin/arm-none-eabi-gcc" "$toolchain"/libexec/gcc/arm-none-eabi/*/cc1 ;;
@@ -170,10 +172,10 @@ jobs:
 
   # The Windows path limits, checked against Windows itself with long paths
   # turned off, as on a new installation:
-  # - in the profile folder of a user whose name has a space and accented
-  #   letters, the platform installed from its archive URL without Git, and
-  #   the projects of the build job built there; their images go to the
-  #   comparison with the build job's;
+  # - in the profile folder of a user whose name has spaces, the platform
+  #   installed from its archive URL without Git, and the projects of the
+  #   build job built there; their images go to the comparison with the
+  #   build job's;
   # - PlatformIO's core folder and a project folder at their limits, and one
   #   character over.
   # Then, with long paths on, what Python and the toolchain do with paths
@@ -185,9 +187,12 @@ jobs:
       run:
         shell: bash
     env:
-      # 20 characters, the longest user name Windows takes, with a space and
-      # accented letters. The job makes the profile folder itself.
-      PROFILE_DIR: 'C:\Users\Anna Pérez Rodríguez'
+      # 20 characters, the longest user name Windows takes, with spaces. The
+      # job makes the profile folder itself. Only ASCII: below a name with
+      # accented letters every build fails, since the compiler reads the
+      # response files PlatformIO writes in UTF-8 in the Windows code page
+      # (the README tells users to move PlatformIO's folder then).
+      PROFILE_DIR: 'C:\Users\Anna Perez Rodriguez'
       # Python's UTF-8 mode is off on a user's machine too. The log still gets
       # UTF-8.
       PYTHONUTF8: "0"

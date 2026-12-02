@@ -252,7 +252,10 @@ def pio_run(project, core):
     (exit status, output). The output also goes to the log as it comes."""
     command = [sys.executable, "-m", "platformio", "run", "-d", project, "-e", ENVIRONMENT]
     print("::group::%s (core folder %s)" % (project, core), flush=True)
-    process = subprocess.Popen(command, env=dict(os.environ, PLATFORMIO_CORE_DIR=core),
+    # From the project folder: python -m puts the current folder first in the
+    # import path, and from the platform's folder its platform.py would hide
+    # Python's platform module.
+    process = subprocess.Popen(command, cwd=project, env=dict(os.environ, PLATFORMIO_CORE_DIR=core),
                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                encoding="utf-8", errors="replace")
     lines = []
