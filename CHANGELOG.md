@@ -13,7 +13,10 @@ as `bsp-<upstream tag>` releases.
 
 - Continuous integration on Linux, Windows, an Intel Mac and an Apple Silicon Mac: the unit tests,
   a check of the generated board files, builds of both examples for every MCU family, and a
-  comparison of the firmware images the four runners build, which fails when they differ.
+  comparison of the firmware images the four runners build, which fails when they differ. On
+  Windows with long paths off, it also installs the platform from its archive URL without Git and
+  builds in the profile folder of a user whose name has a space and accents, and checks the
+  Windows path limits at their boundaries.
 - Reproducible images: with `SOURCE_DATE_EPOCH` set (seconds since 1970), the firmware's build
   date and time are that moment in UTC instead of the local time, so the same sources give
   byte-identical images.

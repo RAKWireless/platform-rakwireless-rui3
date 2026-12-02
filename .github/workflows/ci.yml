@@ -115,6 +115,19 @@ jobs:
             grep -q "^$board " "$RUNNER_TEMP/boards.txt" || { echo "::error::board $board is not installed"; exit 1; }
           done
 
+      # What the build runs on. The toolchain for macOS may be an Intel build
+      # that Apple Silicon runs under Rosetta; on Windows, the long-path
+      # setting decides which paths Python can open.
+      - name: Diagnostics
+        run: |
+          uname -m
+          python -c 'import platform; print(platform.platform())'
+          toolchain="$HOME/.platformio/packages/toolchain-gccarmnoneeabi"
+          case "$RUNNER_OS" in
+            macOS) file "$toolchain/bin/arm-none-eabi-gcc" "$toolchain"/libexec/gcc/arm-none-eabi/*/cc1 ;;
+            Windows) python .github/scripts/windows_paths.py registry ;;
+          esac
+
       # The images then depend only on the commit, so the compare job can
       # tell an OS-specific difference from the build time.
       - name: Stamp the commit time as the build time
@@ -155,9 +168,154 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  # The Windows path limits, checked against Windows itself with long paths
+  # turned off, as on a new installation:
+  # - in the profile folder of a user whose name has a space and accented
+  #   letters, the platform installed from its archive URL without Git, and
+  #   the projects of the build job built there; their images go to the
+  #   comparison with the build job's;
+  # - PlatformIO's core folder and a project folder at their limits, and one
+  #   character over.
+  # Then, with long paths on, what Python and the toolchain do with paths
+  # longer than 259 characters.
+  windows-paths:
+    name: Windows paths
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    env:
+      # 20 characters, the longest user name Windows takes, with a space and
+      # accented letters. The job makes the profile folder itself.
+      PROFILE_DIR: 'C:\Users\Anna Pérez Rodríguez'
+      # Python's UTF-8 mode is off on a user's machine too. The log still gets
+      # UTF-8.
+      PYTHONUTF8: "0"
+      PYTHONIOENCODING: utf-8
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/setup-pio
+        with:
+          platformio-version: ${{ env.PLATFORMIO_VERSION }}
+          cache: "false"
+
+      - name: Stamp the commit time as the build time
+        run: echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
+
+      # A Windows user need not have Git: the install and the builds below
+      # run with a PATH that leaves out every folder holding git.exe.
+      - name: Make the profile folder and a PATH without Git
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force "$env:PROFILE_DIR\AppData\Local\Temp", "$env:PROFILE_DIR\Documents\PlatformIO\Projects" | Out-Null
+          $path = ($env:PATH -split ';' | Where-Object { $_ -and -not (Test-Path -LiteralPath (Join-Path $_ 'git.exe')) }) -join ';'
+          "PATH_WITHOUT_GIT=$path" >> $env:GITHUB_ENV
+
+      - name: Turn long paths off
+        shell: pwsh
+        run: |
+          $key = 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem'
+          "LongPathsEnabled was $((Get-ItemProperty $key).LongPathsEnabled)"
+          Set-ItemProperty $key -Name LongPathsEnabled -Value 0 -Type DWord
+
+      # Windows reads the setting when a process starts, so this step and the
+      # ones after it run with long paths off.
+      - name: Check that long paths are off
+        id: off
+        run: python .github/scripts/windows_paths.py registry --expect off
+
+      - name: What Python creates with long paths off
+        if: ${{ !cancelled() && steps.off.outcome == 'success' }}
+        run: python .github/scripts/windows_paths.py python-probe --long-paths off --base "$RUNNER_TEMP\\probe-off"
+
+      - name: Install from the archive URL without Git
+        shell: pwsh
+        env:
+          PLATFORMIO_CORE_DIR: ${{ env.PROFILE_DIR }}\.platformio
+          TEMP: ${{ env.PROFILE_DIR }}\AppData\Local\Temp
+          TMP: ${{ env.PROFILE_DIR }}\AppData\Local\Temp
+          ARCHIVE_URL: ${{ github.server_url }}/${{ github.repository }}/archive/${{ github.sha }}.zip
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          [Console]::OutputEncoding = [Text.Encoding]::UTF8
+          $env:PATH = $env:PATH_WITHOUT_GIT
+          if (Get-Command git -ErrorAction SilentlyContinue) { throw 'Git is still on PATH' }
+          pio pkg install --global --platform $env:ARCHIVE_URL
+          $manifest = Get-Content platform.json -Raw | ConvertFrom-Json
+          $expected = "$($manifest.name) @ $($manifest.version) (required: $env:ARCHIVE_URL)"
+          $installed = pio pkg list --global --only-platforms | Out-String
+          $installed
+          if (-not $installed.Contains($expected)) { throw "expected the platform as: $expected" }
+
+      - name: Build the projects in the profile without Git
+        shell: pwsh
+        env:
+          PLATFORMIO_CORE_DIR: ${{ env.PROFILE_DIR }}\.platformio
+          TEMP: ${{ env.PROFILE_DIR }}\AppData\Local\Temp
+          TMP: ${{ env.PROFILE_DIR }}\AppData\Local\Temp
+        run: |
+          [Console]::OutputEncoding = [Text.Encoding]::UTF8
+          $env:PATH = $env:PATH_WITHOUT_GIT
+          $projects = "$env:PROFILE_DIR\Documents\PlatformIO\Projects"
+          $failed = @()
+          foreach ($project in 'examples\system-info', 'examples\lorawan-otaa', 'tests\projects\file-paths') {
+            Copy-Item -Recurse $project $projects
+            pio run -d (Join-Path $projects (Split-Path -Leaf $project))
+            if ($LASTEXITCODE) { $failed += $project }
+          }
+          python .github/scripts/compare_firmware.py collect --out "$env:RUNNER_TEMP\firmware" $projects
+          if ($failed) { throw "these projects did not build: $($failed -join ', ')" }
+
+      - name: Upload the images
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: firmware-windows-paths
+          path: ${{ runner.temp }}/firmware
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: PlatformIO's core folder at its limit
+        id: core
+        if: ${{ !cancelled() && steps.off.outcome == 'success' }}
+        run: >-
+          python .github/scripts/windows_paths.py core-limit --platform .
+          --project-src examples/system-info/src --base 'C:\limits\c'
+
+      - name: A project folder at its limit
+        if: ${{ !cancelled() && steps.off.outcome == 'success' }}
+        env:
+          CORE: ${{ steps.core.outputs.core || 'C:\limits\core' }}
+        run: >-
+          python .github/scripts/windows_paths.py project-limit --platform .
+          --project-src examples/system-info/src --core "$CORE" --base 'C:\limits\p'
+
+      - name: Turn long paths on
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: Set-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem' -Name LongPathsEnabled -Value 1 -Type DWord
+
+      - name: Check that long paths are on
+        id: on
+        if: ${{ !cancelled() }}
+        run: python .github/scripts/windows_paths.py registry --expect on
+
+      - name: What Python creates with long paths on
+        if: ${{ !cancelled() && steps.on.outcome == 'success' }}
+        run: python .github/scripts/windows_paths.py python-probe --long-paths on --base "$RUNNER_TEMP\\probe-on"
+
+      - name: The toolchain with paths longer than 259 characters
+        if: ${{ !cancelled() && steps.on.outcome == 'success' }}
+        env:
+          CORE: ${{ steps.core.outputs.core || 'C:\limits\core' }}
+        run: >-
+          python .github/scripts/windows_paths.py toolchain-probe
+          --toolchain "$CORE\\packages\\toolchain-gccarmnoneeabi" --base "$RUNNER_TEMP\\toolchain"
+
   compare:
     name: Compare images across runners
-    needs: build
+    needs: [build, windows-paths]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     steps:
@@ -173,12 +331,13 @@ jobs:
           path: ${{ runner.temp }}/artifacts
 
       # Fails when an image differs between runners or is missing: the same
-      # commit builds byte-identical firmware on every OS. --expect lists the
-      # build matrix's runners, so a runner whose job stopped before uploading
-      # its images shows as missing. An explicit bash runs with pipefail, so
-      # the comparison's exit status survives the tee.
+      # commit builds byte-identical firmware on every OS, and in any folder.
+      # --expect lists the build matrix's runners and windows-paths, which
+      # built the same projects in another user's profile, so a job that
+      # stopped before uploading its images shows as missing. An explicit bash
+      # runs with pipefail, so the comparison's exit status survives the tee.
       - name: Compare
         shell: bash
         run: |
           python .github/scripts/compare_firmware.py compare "$RUNNER_TEMP/artifacts" --strict \
-            --expect ubuntu-latest,windows-latest,macos-15-intel,macos-15 | tee -a "$GITHUB_STEP_SUMMARY"
+            --expect ubuntu-latest,windows-latest,macos-15-intel,macos-15,windows-paths | tee -a "$GITHUB_STEP_SUMMARY"
