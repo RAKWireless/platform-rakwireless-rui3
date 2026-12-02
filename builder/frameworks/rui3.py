@@ -85,14 +85,23 @@ def cppdefine(name, value):
     return (name, value)
 
 
+def single_arguments(flags):
+    # The recipes name the build folder as $BUILD_DIR (the map file's
+    # -Wl,-Map,$BUILD_DIR/${PROGNAME}.map). SCons splits a variable's value at
+    # its spaces when it expands it inside a command, so a project folder with
+    # a space in its path broke the flag into several arguments and the link
+    # failed. Expanded here, each flag stays one argument, which SCons quotes.
+    return [env.subst(flag, raw=1) if "$" in flag else flag for flag in flags]
+
+
 env.Append(
-    ASFLAGS=cfg.asflags,
-    CCFLAGS=cfg.ccflags,
-    CFLAGS=cfg.cflags,
-    CXXFLAGS=cfg.cxxflags,
+    ASFLAGS=single_arguments(cfg.asflags),
+    CCFLAGS=single_arguments(cfg.ccflags),
+    CFLAGS=single_arguments(cfg.cflags),
+    CXXFLAGS=single_arguments(cfg.cxxflags),
     CPPDEFINES=[cppdefine(name, value) for name, value in cfg.defines],
     CPPPATH=cfg.cpppath,
-    LINKFLAGS=cfg.linkflags,
+    LINKFLAGS=single_arguments(cfg.linkflags),
     LIBPATH=cfg.libpath,
     # "-l:file.a" libraries are resolved to full paths; SCons would otherwise
     # strip the "lib" prefix and ".a" suffix and ask ld for the wrong name.
