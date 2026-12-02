@@ -69,6 +69,8 @@ as `bsp-<upstream tag>` releases.
   query instead of the version, and so did not run.
 - nRF52840: the DFU package (`firmware.zip`) built on Windows differed from the Linux and macOS
   one in a ZIP header field that records the host OS. It is now the same on every OS.
+- A project whose folder path holds a space (`C:\Users\Anna Perez\...`, `~/My Projects/...`)
+  failed to link on every OS: the linker's map-file argument was split at the space.
 - STM32WLE5 on Windows: firmware that uses `__FILE__` differed from the Linux and macOS build,
   because short compile commands kept backslashes in source paths (`src\main.cpp`). Every command
   now goes through a response file, where PlatformIO writes forward slashes.
