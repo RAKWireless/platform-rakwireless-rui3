@@ -85,13 +85,33 @@ def cppdefine(name, value):
     return (name, value)
 
 
+def flags_build_dir():
+    # The build folder as recipe flags name it: relative to the folder SCons
+    # runs every command in (the project), as SCons already names the objects
+    # and sources. On Windows the long commands go through response files,
+    # which SCons writes in UTF-8 and GCC reads in the ANSI code page, so an
+    # absolute path below a folder such as C:\Users\...\José broke the one
+    # flag that held it (the map file's) and every link failed. A build folder
+    # outside the project (build_dir) stays absolute.
+    build_dir = env.subst("$BUILD_DIR")
+    try:
+        relative = os.path.relpath(build_dir, env.Dir("#").abspath)
+    except ValueError:  # on another drive
+        return build_dir
+    if relative == os.pardir or relative.startswith(os.pardir + os.sep):
+        return build_dir
+    return relative
+
+
 def single_arguments(flags):
     # The recipes name the build folder as $BUILD_DIR (the map file's
     # -Wl,-Map,$BUILD_DIR/${PROGNAME}.map). SCons splits a variable's value at
     # its spaces when it expands it inside a command, so a project folder with
     # a space in its path broke the flag into several arguments and the link
     # failed. Expanded here, each flag stays one argument, which SCons quotes.
-    return [env.subst(flag, raw=1) if "$" in flag else flag for flag in flags]
+    build_dir = flags_build_dir()
+    return [env.subst(flag.replace("${BUILD_DIR}", build_dir).replace("$BUILD_DIR", build_dir), raw=1)
+            if "$" in flag else flag for flag in flags]
 
 
 env.Append(
