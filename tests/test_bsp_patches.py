@@ -273,8 +273,10 @@ class RedefinitionPatchTest(unittest.TestCase):
             return macros, warnings.stderr
 
         macros, warnings = preprocess()
-        # GCC 9 quotes the name with double quotes, newer GCCs with single ones.
-        self.assertRegex(warnings, r"LED_BUILTIN\W+redefined")
+        # GCC 9 says "LED_BUILTIN" redefined, newer GCCs quote the name with
+        # single quotes, and clang (cc on macOS) says 'LED_BUILTIN' macro
+        # redefined.
+        self.assertRegex(warnings, r"LED_BUILTIN\W+(macro\s+)?redefined")
         self.patch()
         patched, warnings = preprocess()
         self.assertEqual(patched, macros)
