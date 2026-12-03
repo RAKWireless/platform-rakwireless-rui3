@@ -210,8 +210,15 @@ class Bsp(object):
         return chosen
 
     def properties(self, board_id, selections=None, arch="", build_path="$BUILD_DIR",
-                   project_name="${PROGNAME}", tool_paths=None):
-        """All properties for board_id, after menu selections and runtime values."""
+                   project_name="${PROGNAME}", tool_paths=None, host_os=None):
+        """All properties for board_id, after menu selections and runtime values.
+
+        host_os ("linux", "windows" or "macosx") picks the host-specific
+        properties and runtime.os; the default is the machine running this.
+        It changes which properties apply, not how paths are handled, so
+        resolving for another OS shows what its recipes would select.
+        """
+        host_os = host_os or _HOST_OS
         props = collections.OrderedDict(self.platform)
         props.update(self.board_props(board_id))
         chosen = self.select(board_id, selections)
@@ -221,7 +228,7 @@ class Bsp(object):
         # Host-specific overrides (key.windows / key.macosx / key.linux).
         for key in list(props):
             base, _, suffix = key.rpartition(".")
-            if suffix == _HOST_OS and base:
+            if suffix == host_os and base:
                 props[base] = props[key]
 
         root = _slash(self.root)
@@ -231,7 +238,7 @@ class Bsp(object):
             "runtime.platform.path": root,
             "runtime.hardware.path": _slash(os.path.dirname(self.root)),
             "runtime.ide.version": ARDUINO_IDE_VERSION,
-            "runtime.os": _HOST_OS,
+            "runtime.os": host_os,
             "build.arch": arch.upper(),
             "build.core.path": "%s/cores/%s" % (root, core),
             "build.variant.path": "%s/variants/%s" % (root, variant) if variant else "",
@@ -273,7 +280,8 @@ class Bsp(object):
         return _tokenise(self.expand(props[key], props, unresolved))
 
     def resolve(self, board_id, selections=None, arch="", **kwargs):
-        """Resolve compile and link settings for board_id."""
+        """Resolve compile and link settings for board_id. Keyword arguments
+        go to properties() (build_path, project_name, tool_paths, host_os)."""
         props, chosen = self.properties(board_id, selections, arch=arch, **kwargs)
         cfg = BuildConfig()
         cfg.props = props

@@ -25,6 +25,9 @@ as `bsp-<upstream tag>` releases.
 - Reproducible images: with `SOURCE_DATE_EPOCH` set (seconds since 1970), the firmware's build
   date and time are that moment in UTC instead of the local time, so the same sources give
   byte-identical images.
+- Tests for the code that reads the BSP's build recipes: unit tests on a small hand-written BSP, and
+  a snapshot of every board's compiler and linker settings, each menu option included, resolved
+  from the pinned BSP and checked in CI. A BSP update shows in the snapshot's diff, board by board.
 - Release workflows that prepare drafts for the maintainer to publish: BSP releases built from
   `master`, platform releases checked by clean installs on all four OSes, and a weekly check that
   opens an issue when RAKwireless tags a newer BSP.

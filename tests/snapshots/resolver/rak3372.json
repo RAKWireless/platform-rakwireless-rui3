@@ -1,0 +1,556 @@
+{
+  "board": "rak3372",
+  "upstream_board": "WisDuoRAK3172EvaluationBoard",
+  "bsp": "v4.3.0_400",
+  "default": {
+    "selections": {
+      "debug": "l0",
+      "supportat": "1",
+      "supportlora": "1",
+      "supportAS923": "1",
+      "supportAU915": "1",
+      "supportCN470": "2",
+      "supportCN779": "2",
+      "supportEU433": "2",
+      "supportEU868": "1",
+      "supportKR920": "1",
+      "supportIN865": "1",
+      "supportUS915": "1",
+      "supportRU864": "1",
+      "supportLA915": "1"
+    },
+    "ccflags": [
+      "-mcpu=cortex-m4",
+      "-mthumb",
+      "-g",
+      "-mfpu=fpv4-sp-d16",
+      "-u",
+      "_printf_float",
+      "-ffunction-sections",
+      "-fdata-sections",
+      "--param",
+      "max-inline-insns-single=500",
+      "-Os"
+    ],
+    "cflags": [
+      "-std=gnu11"
+    ],
+    "cxxflags": [
+      "-std=gnu++11",
+      "-fno-threadsafe-statics",
+      "-fno-rtti",
+      "-fno-exceptions",
+      "-DDEBUG"
+    ],
+    "asflags": [
+      "-g",
+      "-x",
+      "assembler-with-cpp",
+      "-Os"
+    ],
+    "warning_flags": [
+      "-w"
+    ],
+    "defines": [
+      [
+        "F_CPU",
+        "64000000"
+      ],
+      [
+        "ARDUINO",
+        "10607"
+      ],
+      [
+        "ARDUINO_WisDuo_RAK3172_Evaluation_Board",
+        null
+      ],
+      [
+        "ARDUINO_ARCH_STM32",
+        null
+      ],
+      [
+        "ARDUINO_BSP_VERSION",
+        "\"4.3.0\""
+      ],
+      [
+        "RAK3372+RAK5005-O_V1.0",
+        null
+      ],
+      [
+        "rak3172",
+        null
+      ],
+      [
+        "WISBLOCK_BASE_5005_O",
+        null
+      ],
+      [
+        "USBCON",
+        null
+      ],
+      [
+        "USB_VID",
+        "0x1A86"
+      ],
+      [
+        "USB_PID",
+        "0x7523"
+      ],
+      [
+        "USB_MANUFACTURER",
+        "\"RAKwireless\""
+      ],
+      [
+        "USB_PRODUCT",
+        "\"WisDuo RAK3172 Evaluation Board\""
+      ],
+      [
+        "LORA_STACK_104",
+        null
+      ],
+      [
+        "LORA_IO_SPI_PORT",
+        "2"
+      ],
+      [
+        "SYS_RTC_COUNTER_PORT",
+        "2"
+      ],
+      [
+        "ATCMD_CUST_TABLE_SIZE",
+        "64"
+      ],
+      [
+        "WAN_TYPE",
+        "0"
+      ],
+      [
+        "LORA_STACK_VER",
+        "0x040700"
+      ],
+      [
+        "CORE_CM4",
+        null
+      ],
+      [
+        "USE_HAL_DRIVER",
+        null
+      ],
+      [
+        "STM32WLE5xx",
+        null
+      ],
+      [
+        "SOFT_SE",
+        null
+      ],
+      [
+        "SECURE_ELEMENT_PRE_PROVISIONED",
+        null
+      ],
+      [
+        "LORAMAC_CLASSB_ENABLED",
+        null
+      ],
+      [
+        "SUPPORT_SPI",
+        null
+      ],
+      [
+        "RUI_SDK",
+        null
+      ],
+      [
+        "SUPPORT_LORA",
+        null
+      ],
+      [
+        "SUPPORT_LORA_P2P",
+        null
+      ],
+      [
+        "REGION_AS923",
+        null
+      ],
+      [
+        "REGION_AU915",
+        null
+      ],
+      [
+        "REGION_EU868",
+        null
+      ],
+      [
+        "REGION_KR920",
+        null
+      ],
+      [
+        "REGION_IN865",
+        null
+      ],
+      [
+        "REGION_US915",
+        null
+      ],
+      [
+        "REGION_RU864",
+        null
+      ],
+      [
+        "REGION_LA915",
+        null
+      ],
+      [
+        "CFG_DEBUG",
+        "0"
+      ],
+      [
+        "CFG_LOGGER",
+        "1"
+      ],
+      [
+        "CFG_SYSVIEW",
+        "0"
+      ],
+      [
+        "SUPPORT_AT",
+        null
+      ]
+    ],
+    "cpppath": [
+      "{bsp}/variants/WisDuo_RAK3172_Evaluation_Board",
+      "{bsp}/cores/STM32WLE/component/core/mcu/stm32wle5xx",
+      "{bsp}/cores/STM32WLE/component/core/mcu/stm32wle5xx/uhal",
+      "{bsp}/cores/STM32WLE/component/udrv",
+      "{bsp}/cores/STM32WLE/component/udrv/serial",
+      "{bsp}/cores/STM32WLE/component/udrv/timer",
+      "{bsp}/cores/STM32WLE/component/udrv/delay",
+      "{bsp}/cores/STM32WLE/component/udrv/spimst",
+      "{bsp}/cores/STM32WLE/component/udrv/powersave",
+      "{bsp}/cores/STM32WLE/component/udrv/gpio",
+      "{bsp}/cores/STM32WLE/component/udrv/rtc",
+      "{bsp}/cores/STM32WLE/component/udrv/twimst",
+      "{bsp}/cores/STM32WLE/component/udrv/dfu",
+      "{bsp}/cores/STM32WLE/component/udrv/crypto",
+      "{bsp}/cores/STM32WLE/component/udrv/trng",
+      "{bsp}/cores/STM32WLE/component/udrv/pwm",
+      "{bsp}/cores/STM32WLE/component/udrv/adc",
+      "{bsp}/cores/STM32WLE/component/udrv/system",
+      "{bsp}/cores/STM32WLE/component/udrv/flash",
+      "{bsp}/cores/STM32WLE/component/udrv/wdt",
+      "{bsp}/cores/STM32WLE/component/udrv/pdm",
+      "{bsp}/cores/STM32WLE/component/service/lora",
+      "{bsp}/cores/STM32WLE/component/service/lora/packages",
+      "{bsp}/cores/STM32WLE/component/service/lora/LmHandler",
+      "{bsp}/cores/STM32WLE/component/service/runtimeConfig",
+      "{bsp}/cores/STM32WLE/component/service/nvm",
+      "{bsp}/cores/STM32WLE/component/service/battery",
+      "{bsp}/cores/STM32WLE/component/service/debug",
+      "{bsp}/cores/STM32WLE/component/service/mode",
+      "{bsp}/cores/STM32WLE/component/service/mode/cli",
+      "{bsp}/cores/STM32WLE/component/service/mode/transparent",
+      "{bsp}/cores/STM32WLE/component/service/mode/protocol",
+      "{bsp}/cores/STM32WLE/component/rui_v3_api",
+      "{bsp}/cores/STM32WLE/component/rui_v3_api/avr",
+      "{bsp}/cores/STM32WLE/component/fund/event_queue",
+      "{bsp}/cores/STM32WLE/component/fund/circular_queue",
+      "{bsp}/cores/STM32WLE/external/lora/LoRaMac-node-4.7.0/src/mac",
+      "{bsp}/cores/STM32WLE/external/lora/LoRaMac-node-4.7.0/src/mac/region",
+      "{bsp}/cores/STM32WLE/external/lora/LoRaMac-node-4.7.0/src/radio",
+      "{bsp}/cores/STM32WLE/external/lora/LoRaMac-node-4.7.0/src/system",
+      "{bsp}/cores/STM32WLE/external/lora/LoRaMac-node-4.7.0/src/peripherals",
+      "{bsp}/cores/STM32WLE/external/lora/LoRaMac-node-4.7.0/src/apps/LoRaMac/common/LmHandler",
+      "{bsp}/cores/STM32WLE/external/lora/LoRaMac-node-4.7.0/src/boards",
+      "{bsp}/cores/STM32WLE/external/STM32CubeWL/Drivers/CMSIS/Device/ST/STM32WLxx/Include",
+      "{bsp}/cores/STM32WLE/external/STM32CubeWL/Drivers/CMSIS/Include",
+      "{bsp}/cores/STM32WLE/external/STM32CubeWL/Drivers/STM32WLxx_HAL_Driver/Inc",
+      "{bsp}/cores/STM32WLE/external/STM32CubeWL/Middlewares/Third_Party/SubGHz_Phy/stm32_radio_driver",
+      "{bsp}/cores/STM32WLE/external/STM32CubeWL/Middlewares/Third_Party/SubGHz_Phy",
+      "{bsp}/cores/STM32WLE/external/STM32CubeWL/Utilities/timer",
+      "{bsp}/cores/STM32WLE/external/STM32CubeWL/Utilities/lpm/tiny_lpm",
+      "{bsp}/cores/STM32WLE/external/STM32CubeWL/Utilities/misc",
+      "{bsp}/cores/STM32WLE/external/STM32CubeWL/Utilities/sequencer",
+      "{bsp}/cores/STM32WLE/external/STM32CubeWL/Utilities/trace/adv_trace",
+      "{bsp}/cores/STM32WLE/external/FatFs/source",
+      "{bsp}/cores/STM32WLE"
+    ],
+    "linkflags": [
+      "-Os",
+      "-Wl,--gc-sections",
+      "-Wl,-Map,$BUILD_DIR/${PROGNAME}.map",
+      "-mcpu=cortex-m4",
+      "-mthumb",
+      "-mfpu=fpv4-sp-d16",
+      "-u",
+      "_printf_float",
+      "-Wl,--cref",
+      "-Wl,--check-sections",
+      "-Wl,--gc-sections",
+      "-Wl,--unresolved-symbols=report-all",
+      "-Wl,--warn-common",
+      "--specs=nano.specs",
+      "--specs=nosys.specs"
+    ],
+    "libpath": [
+      "{bsp}/cores/STM32WLE/app",
+      "{bsp}/cores/STM32WLE/component/core/mcu/stm32wle5xx",
+      "{bsp}/cores/STM32WLE/component/core/mcu/stm32wle5xx/uhal",
+      "{bsp}/cores/STM32WLE/external",
+      "{bsp}/cores/STM32WLE/component/udrv/serial",
+      "{bsp}/cores/STM32WLE/component/udrv/flash",
+      "{bsp}/cores/STM32WLE/component/udrv/timer",
+      "{bsp}/cores/STM32WLE/component/service/nvm",
+      "{bsp}/cores/STM32WLE/component/udrv/system",
+      "{bsp}/cores/STM32WLE/component/udrv/powersave",
+      "{bsp}/cores/STM32WLE/component/udrv/wdt",
+      "{bsp}/cores/STM32WLE/component/udrv/gpio",
+      "{bsp}/cores/STM32WLE/component/udrv/twimst",
+      "{bsp}/cores/STM32WLE/component/udrv/delay",
+      "{bsp}/cores/STM32WLE/component/udrv/rtc",
+      "{bsp}/cores/STM32WLE/component/service/lora",
+      "{bsp}/cores/STM32WLE/component/service/runtimeConfig",
+      "{bsp}/cores/STM32WLE/component/udrv/dfu",
+      "{bsp}/cores/STM32WLE/component/udrv/pwm",
+      "{bsp}/cores/STM32WLE/component/udrv/crypto",
+      "{bsp}/cores/STM32WLE/component/udrv/trng",
+      "{bsp}/cores/STM32WLE/component/udrv/adc",
+      "{bsp}/cores/STM32WLE/component/udrv/pdm",
+      "{bsp}/cores/STM32WLE/component/udrv/spimst",
+      "{bsp}/cores/STM32WLE/component/service/battery",
+      "{bsp}/cores/STM32WLE/component/service/mode",
+      "{bsp}/cores/STM32WLE/component/service/debug",
+      "{bsp}/cores/STM32WLE/component/rui_v3_api",
+      "{bsp}/cores/STM32WLE/component/fund/event_queue",
+      "{bsp}/cores/STM32WLE/component/fund/circular_queue",
+      "{bsp}/variants/WisDuo_RAK3172_Evaluation_Board"
+    ],
+    "libs": [
+      "c",
+      "m",
+      "nosys",
+      "stdc++"
+    ],
+    "ldscript": "{bsp}/cores/STM32WLE/component/core/mcu/stm32wle5xx/flash_stm32wle5xx.ld",
+    "unresolved": []
+  },
+  "options": {
+    "debug=l1": {
+      "added": {},
+      "removed": {}
+    },
+    "debug=l2": {
+      "added": {
+        "defines": [
+          [
+            "CFG_DEBUG",
+            "2"
+          ]
+        ]
+      },
+      "removed": {
+        "defines": [
+          [
+            "CFG_DEBUG",
+            "0"
+          ]
+        ]
+      }
+    },
+    "debug=l3": {
+      "added": {
+        "defines": [
+          [
+            "CFG_DEBUG",
+            "3"
+          ],
+          [
+            "CFG_SYSVIEW",
+            "1"
+          ]
+        ]
+      },
+      "removed": {
+        "defines": [
+          [
+            "CFG_DEBUG",
+            "0"
+          ],
+          [
+            "CFG_SYSVIEW",
+            "0"
+          ]
+        ]
+      }
+    },
+    "supportat=2": {
+      "added": {},
+      "removed": {
+        "defines": [
+          [
+            "SUPPORT_AT",
+            null
+          ]
+        ]
+      }
+    },
+    "supportlora=2": {
+      "added": {},
+      "removed": {
+        "defines": [
+          [
+            "SUPPORT_LORA_P2P",
+            null
+          ]
+        ]
+      }
+    },
+    "supportlora=3": {
+      "added": {},
+      "removed": {
+        "defines": [
+          [
+            "SUPPORT_LORA",
+            null
+          ]
+        ]
+      }
+    },
+    "supportlora=4": {
+      "added": {},
+      "removed": {
+        "defines": [
+          [
+            "SUPPORT_LORA",
+            null
+          ],
+          [
+            "SUPPORT_LORA_P2P",
+            null
+          ]
+        ]
+      }
+    },
+    "supportAS923=2": {
+      "added": {},
+      "removed": {
+        "defines": [
+          [
+            "REGION_AS923",
+            null
+          ]
+        ]
+      }
+    },
+    "supportAU915=2": {
+      "added": {},
+      "removed": {
+        "defines": [
+          [
+            "REGION_AU915",
+            null
+          ]
+        ]
+      }
+    },
+    "supportCN470=1": {
+      "added": {
+        "defines": [
+          [
+            "REGION_CN470",
+            null
+          ]
+        ]
+      },
+      "removed": {}
+    },
+    "supportCN779=1": {
+      "added": {
+        "defines": [
+          [
+            "REGION_CN779",
+            null
+          ]
+        ]
+      },
+      "removed": {}
+    },
+    "supportEU433=1": {
+      "added": {
+        "defines": [
+          [
+            "REGION_EU433",
+            null
+          ]
+        ]
+      },
+      "removed": {}
+    },
+    "supportEU868=2": {
+      "added": {},
+      "removed": {
+        "defines": [
+          [
+            "REGION_EU868",
+            null
+          ]
+        ]
+      }
+    },
+    "supportKR920=2": {
+      "added": {},
+      "removed": {
+        "defines": [
+          [
+            "REGION_KR920",
+            null
+          ]
+        ]
+      }
+    },
+    "supportIN865=2": {
+      "added": {},
+      "removed": {
+        "defines": [
+          [
+            "REGION_IN865",
+            null
+          ]
+        ]
+      }
+    },
+    "supportUS915=2": {
+      "added": {},
+      "removed": {
+        "defines": [
+          [
+            "REGION_US915",
+            null
+          ]
+        ]
+      }
+    },
+    "supportRU864=2": {
+      "added": {},
+      "removed": {
+        "defines": [
+          [
+            "REGION_RU864",
+            null
+          ]
+        ]
+      }
+    },
+    "supportLA915=2": {
+      "added": {},
+      "removed": {
+        "defines": [
+          [
+            "REGION_LA915",
+            null
+          ]
+        ]
+      }
+    }
+  },
+  "hosts": {}
+}

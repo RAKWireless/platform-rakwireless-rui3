@@ -1,0 +1,38 @@
+# A small boards.txt for the recipe resolver's tests, in the shape of RAK's.
+
+menu.region=LoRaWAN Region
+menu.debug=Debug Level
+
+alpha.name=Fixture Alpha Board
+alpha.build.core=fixturecore
+alpha.build.variant=alpha_variant
+alpha.build.board=FIXTURE_ALPHA
+alpha.build.mcu=cortex-m4
+alpha.build.f_cpu=64000000L
+alpha.build.ldscript=fixture.ld
+alpha.build.region_flags=
+alpha.build.debug_flags=
+
+# The first option listed is the default, whatever its name.
+alpha.menu.region.us915=US915
+alpha.menu.region.us915.build.region_flags=-DREGION_US915
+alpha.menu.region.eu868=EU868 (Europe)
+alpha.menu.region.eu868.build.region_flags=-DREGION_EU868
+
+# A menu option can also override one of the board's own properties.
+alpha.menu.debug.release=Release
+alpha.menu.debug.verbose=Verbose Logging
+alpha.menu.debug.verbose.build.debug_flags=-DDEBUG_LEVEL=2
+alpha.menu.debug.verbose.build.f_cpu=48000000L
+
+# A board without a variant folder and with one menu of its own.
+beta.name=Fixture Beta Board
+beta.build.core=fixturecore
+beta.build.board=FIXTURE_BETA
+beta.build.mcu=cortex-m0plus
+beta.build.f_cpu=32000000L
+beta.build.ldscript=fixture.ld
+beta.build.region_flags=
+beta.build.debug_flags=
+beta.menu.region.as923=AS923
+beta.menu.region.as923.build.region_flags=-DREGION_AS923

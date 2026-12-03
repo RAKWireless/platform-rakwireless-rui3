@@ -556,6 +556,15 @@ Tests (the upload tests need pyserial, so use PlatformIO's Python):
 ~/.platformio/penv/bin/python -m unittest discover -s tests
 ```
 
+They include a snapshot of every board's compiler and linker settings, each menu option included,
+as the platform reads them from the pinned BSP (in `dist/`, or installed). A BSP update or a change
+to the recipe reader shows up as a difference there; when it is intended, rewrite the snapshots
+and review their diff:
+
+```bash
+RUI3_UPDATE_SNAPSHOT=1 python -m unittest tests.test_rui3_snapshot
+```
+
 CI runs on every push to `master` and every pull request: the unit tests, the generated-file
 check and the example builds on Linux, Windows, an Intel Mac and an Apple Silicon Mac, plus a
 comparison of the images the four build. Pull requests that change the BSP packaging also build

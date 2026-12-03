@@ -85,6 +85,15 @@ jobs:
       - name: Check boards/, the platform.json board list and the README tables
         run: python tools/boards.py --pinned --dist "$RUNNER_TEMP/bsp" --check
 
+      # Every board and option resolved against the BSP just fetched, compared
+      # with tests/snapshots/resolver. The unit test job has no BSP, so this is
+      # where the snapshot runs; a missing BSP fails here instead of skipping.
+      - name: Check the recipe resolver against its snapshots
+        env:
+          RUI3_BSP_DIST: ${{ runner.temp }}/bsp
+          RUI3_SNAPSHOT_REQUIRED: "1"
+        run: python -m unittest -v tests.test_rui3_snapshot
+
   build:
     name: Build examples (${{ matrix.os }})
     strategy:

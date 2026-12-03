@@ -1,0 +1,48 @@
+# A small platform.txt for the recipe resolver's tests. Hand-written in the
+# shape of RAK's RUI3 BSPs, not a copy of them: each property exercises one
+# rule of builder/rui3_recipe.py.
+
+name=Fixture RUI3 Platform
+version=9.8.7
+
+compiler.warning_flags=-w
+compiler.optimization_flag=-Os
+compiler.path={runtime.tools.arm-none-eabi-gcc.path}/bin/
+compiler.c.cmd=arm-none-eabi-gcc
+compiler.cpp.cmd=arm-none-eabi-g++
+compiler.S.cmd=arm-none-eabi-gcc
+compiler.c.elf.cmd=arm-none-eabi-gcc
+compiler.ar.cmd=arm-none-eabi-ar
+
+# Nested placeholders: the C and C++ flags share a common part.
+compiler.common.flags=-mcpu={build.mcu} -mthumb -c -g {compiler.warning_flags} -Wno-unused -ffunction-sections -MMD
+compiler.c.flags={compiler.common.flags} -std=gnu11
+compiler.cpp.flags={compiler.common.flags} -std=gnu++11 -fno-rtti --param max-inline-insns-single=500
+compiler.S.flags=-c -g -x assembler-with-cpp -Wa,--noexecstack {compiler.warning_flags}
+
+# Language-specific defines: one for C only, one for C++ only, and one
+# defined with a different value in each.
+compiler.c.extra_flags=-DC_ONLY -DLANG_VALUE=1
+compiler.cpp.extra_flags= -DCPP_ONLY -DLANG_VALUE=2
+compiler.S.extra_flags=
+
+# Host-specific variants.
+fixture.host=generic
+fixture.host.windows=win
+fixture.host.macosx=mac
+
+# Redefined, removed, undefined-builtin, quoted and "="-holding defines, and a
+# placeholder nothing defines.
+build.extra_flags=-DREPLACED=1 -DTEMPORARY -DREPLACED=2 -UTEMPORARY -UBUILTIN_MACRO '-DQUOTED="two words"' -DEQUATION=a=b {fixture.undefined}
+build.host_flags=-DHOST_NAME={fixture.host} -DRUNTIME_OS={runtime.os}
+build.flags.default={build.region_flags} {build.debug_flags}
+
+recipe.c.o.pattern="{compiler.path}{compiler.c.cmd}" {compiler.c.flags} -DF_CPU={build.f_cpu} -DARDUINO={runtime.ide.version} -DARDUINO_{build.board} -DARDUINO_ARCH_{build.arch} {compiler.c.extra_flags} {build.extra_flags} {build.host_flags} {build.flags.default} {includes} "-I{build.core.path}/extra" "-I{build.core.path}/missing" "-I{build.core.path}" "{source_file}" -o "{object_file}"
+recipe.cpp.o.pattern="{compiler.path}{compiler.cpp.cmd}" {compiler.cpp.flags} -DF_CPU={build.f_cpu} -DARDUINO={runtime.ide.version} -DARDUINO_{build.board} -DARDUINO_ARCH_{build.arch} {compiler.cpp.extra_flags} {build.extra_flags} {build.host_flags} {build.flags.default} {includes} "-I{build.core.path}/extra" "-I{build.core.path}/missing" "-I{build.core.path}" "{source_file}" -o "{object_file}"
+recipe.S.o.pattern="{compiler.path}{compiler.S.cmd}" {compiler.S.flags} -DF_CPU={build.f_cpu} {compiler.S.extra_flags} {build.extra_flags} {includes} "{source_file}" -o "{object_file}"
+recipe.ar.pattern="{compiler.path}{compiler.ar.cmd}" rcs "{archive_file_path}" "{object_file}"
+
+# The link line: a library folder that exists and one that does not, the
+# build folder, a linker script found through -L, an "${...}" SCons variable,
+# and libraries by name and by file.
+recipe.c.combine.pattern="{compiler.path}{compiler.c.elf.cmd}" "-L{build.path}" {compiler.optimization_flag} -Wl,--gc-sections -save-temps "-L{runtime.platform.path}/lib" "-L{runtime.platform.path}/missing-lib" "-T{build.ldscript}" "-Wl,-Map,{build.path}/{build.project_name}.map" -Wl,--defsym=STACK=${STACK_SIZE} --specs=nano.specs -o "{build.path}/{build.project_name}.elf" -Wl,--start-group {object_files} "{archive_file_path}" -l:libfixture.a -lm -lc -Wl,--end-group
