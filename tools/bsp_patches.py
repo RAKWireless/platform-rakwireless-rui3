@@ -11,7 +11,9 @@ Before the patches, folders the build never reads are removed (prune_unused),
 when their paths are too deep to unpack on Windows.
 """
 
+import glob
 import os
+import re
 import shutil
 
 # One line per patch for users, in the order apply_all() applies them. The
@@ -26,6 +28,10 @@ PATCH_NOTES = [
               "version the 4.x BSPs ship."),
     ("`app.h`", "the BSP headers reach the variant's own `app.h` even when the sketch has a "
                 "file of that name."),
+    ("Macro redefinitions", "an `#undef` before each place the BSP headers define a macro a "
+                            "second time (`LED_BUILTIN`, `strncpy_P`, some variants' `PIN_SPI_*` "
+                            "and `PIN_WIRE_*`, and a few others), so they no longer warn in every "
+                            "file that includes them; every macro keeps the value it had."),
 ]
 
 # The FUOTA package sources (LmhpFragmentation.c, LmhpClockSync.c,
@@ -231,6 +237,87 @@ def prune_unused(bsp_root, core_dir, log=print):
     return removed
 
 
+# Some BSP headers define a macro that another BSP header has already defined,
+# with a different body: ruiTop.h's LED_BUILTIN after the variant's, WString.h's
+# strncpy_P, and so on. GCC warns "X redefined" at the second definition in
+# every file that includes it, so every project and library file got the same
+# warnings (116 on RAK's EPD-2.13 example for a RAK3172, 6 of them the
+# project's own), which buried the ones that matter. GCC replaces a redefined
+# macro with its new body, so an #undef just before the second definition
+# leaves every macro as it was and only removes the warning. The list holds
+# exactly the definitions that warned when Arduino.h, Wire.h, SPI.h and
+# Stream.h were compiled for every board of the 4.3.0 BSPs: any other warning
+# from the BSP headers still shows, and one that a later BSP adds shows up
+# instead of being hidden.
+REDEFINED_MACROS = {
+    "STM32WLE": [
+        ("cores/STM32WLE/component/rui_v3_api/WString.h", ["strncpy_P"]),
+        ("cores/STM32WLE/component/rui_v3_api/ruiTop.h", ["LED_BUILTIN"]),
+        ("variants/*/variant.h", ["NUM_ANALOG_INPUTS", "PIN_SPI_MISO", "PIN_SPI_MOSI",
+                                  "PIN_SPI_SCK", "PIN_WIRE_SDA", "PIN_WIRE_SCL"]),
+    ],
+    "nRF5": [
+        ("cores/nRF5/component/rui_v3_api/WString.h", ["strncpy_P"]),
+        ("cores/nRF5/component/rui_v3_api/ruiTop.h", ["LED_BUILTIN"]),
+        ("cores/nRF5/component/service/mode/cli/atcmd_queue.h", ["CONCAT_2", "STRINGIFY_", "STRINGIFY"]),
+    ],
+    "apollo3": [
+        ("cores/apollo3/component/rui_v3_api/WString.h", ["strncpy_P"]),
+        ("cores/apollo3/component/rui_v3_api/ruiTop.h", ["LED_BUILTIN"]),
+        ("variants/*/pin_define.h", ["digitalPinToPinName"]),
+    ],
+}
+
+_DEFINE = re.compile(r"[ \t]*#[ \t]*define[ \t]+([A-Za-z_][A-Za-z0-9_]*)")
+
+
+def _undef_before_defines(path, macros):
+    """Put "#undef NAME" on the line before each "#define NAME" of the given
+    macros, with that line's ending. Returns (changed, missing names). Read
+    and written as Latin-1, which keeps every byte as it was."""
+    with open(path, "r", encoding="latin-1", newline="") as f:
+        lines = f.read().splitlines(keepends=True)
+    out, found, changed = [], set(), False
+    for line in lines:
+        match = _DEFINE.match(line)
+        if match and match.group(1) in macros:
+            name = match.group(1)
+            found.add(name)
+            undef = "#undef %s" % name
+            # Already patched: a second run changes nothing.
+            if not (out and out[-1].strip() == undef):
+                indent = line[:len(line) - len(line.lstrip(" \t"))]
+                eol = line[len(line.rstrip("\r\n")):] or "\n"
+                out.append(indent + undef + eol)
+                changed = True
+        out.append(line)
+    if changed:
+        with open(path, "w", encoding="latin-1", newline="") as f:
+            f.write("".join(out))
+    return changed, [name for name in macros if name not in found]
+
+
+def apply_redefinition_patches(bsp_root, core_dir, log=print):
+    """Put an #undef before each definition of REDEFINED_MACROS for this core.
+
+    Returns the list of files that were modified.
+    """
+    changed = []
+    for pattern, macros in REDEFINED_MACROS.get(core_dir, []):
+        paths = sorted(glob.glob(os.path.join(bsp_root, *pattern.split("/"))))
+        if not paths:
+            log("  warning: patch target not found: %s" % pattern)
+            continue
+        for path in paths:
+            rel = os.path.relpath(path, bsp_root)
+            modified, missing = _undef_before_defines(path, macros)
+            for name in missing:
+                log("  warning: %s: no #define %s to patch" % (rel, name))
+            if modified:
+                changed.append(rel)
+    return changed
+
+
 def apply_all(bsp_root, core_dir, log=print):
     """Prune unused folders, then apply every compatibility patch.
 
@@ -238,4 +325,5 @@ def apply_all(bsp_root, core_dir, log=print):
     """
     prune_unused(bsp_root, core_dir, log=log)
     return (apply_fuota_patches(bsp_root, core_dir, log=log)
-            + apply_variant_app_patch(bsp_root, core_dir, log=log))
+            + apply_variant_app_patch(bsp_root, core_dir, log=log)
+            + apply_redefinition_patches(bsp_root, core_dir, log=log))
