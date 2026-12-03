@@ -1,0 +1,684 @@
+{
+  "board": "rak11720",
+  "upstream_board": "WisCoreRAK11720Board",
+  "bsp": "v4.3.0_400",
+  "default": {
+    "selections": {
+      "debug": "l0",
+      "supportat": "1",
+      "supportlora": "1",
+      "supportAS923": "1",
+      "supportAU915": "1",
+      "supportCN470": "2",
+      "supportCN779": "2",
+      "supportEU433": "2",
+      "supportEU868": "1",
+      "supportKR920": "1",
+      "supportIN865": "1",
+      "supportUS915": "1",
+      "supportRU864": "1",
+      "supportLA915": "1"
+    },
+    "ccflags": [
+      "-mcpu=cortex-m4",
+      "-mthumb",
+      "-g",
+      "-mthumb",
+      "-mfloat-abi=hard",
+      "-mfpu=fpv4-sp-d16",
+      "-u",
+      "_printf_float",
+      "-ffunction-sections",
+      "-fdata-sections",
+      "--param",
+      "max-inline-insns-single=500",
+      "-nostdlib",
+      "-fno-use-cxa-atexit",
+      "-Os"
+    ],
+    "cflags": [
+      "-std=gnu11"
+    ],
+    "cxxflags": [
+      "-std=gnu++11",
+      "-fno-threadsafe-statics",
+      "-fno-rtti",
+      "-fno-exceptions",
+      "-DDEBUG"
+    ],
+    "asflags": [
+      "-g",
+      "-x",
+      "assembler-with-cpp",
+      "-Os"
+    ],
+    "warning_flags": [
+      "-w"
+    ],
+    "defines": [
+      [
+        "F_CPU",
+        "48000000"
+      ],
+      [
+        "ARDUINO",
+        "10607"
+      ],
+      [
+        "ARDUINO_WisCore_RAK11720_Board",
+        null
+      ],
+      [
+        "ARDUINO_ARCH_APOLLO3",
+        null
+      ],
+      [
+        "ARDUINO_BSP_VERSION",
+        "\"4.3.0\""
+      ],
+      [
+        "RAK11720+RAK5005-O_V1.0",
+        null
+      ],
+      [
+        "rak11720",
+        null
+      ],
+      [
+        "WISBLOCK_BASE_5005_O",
+        null
+      ],
+      [
+        "USBCON",
+        null
+      ],
+      [
+        "USB_VID",
+        "0x239A"
+      ],
+      [
+        "USB_PID",
+        "0x8029"
+      ],
+      [
+        "USB_MANUFACTURER",
+        "\"RAKwireless\""
+      ],
+      [
+        "USB_PRODUCT",
+        "\"WisCore RAK11720 Board\""
+      ],
+      [
+        "LORA_STACK_104",
+        null
+      ],
+      [
+        "LORA_IO_SPI_PORT",
+        "1"
+      ],
+      [
+        "WAN_TYPE",
+        "0"
+      ],
+      [
+        "LORA_STACK_VER",
+        "0x040700"
+      ],
+      [
+        "gcc",
+        null
+      ],
+      [
+        "PART_APOLLO3",
+        null
+      ],
+      [
+        "AM_PACKAGE_BGA",
+        null
+      ],
+      [
+        "AM_PART_APOLLO3",
+        null
+      ],
+      [
+        "AM_FREERTOS",
+        null
+      ],
+      [
+        "AM_FREERTOS_STIMER_BACKUP",
+        null
+      ],
+      [
+        "AM_BLE_USE_NVM",
+        null
+      ],
+      [
+        "AM_CUSTOM_BDADDR",
+        null
+      ],
+      [
+        "AM_NUS_ADD",
+        null
+      ],
+      [
+        "AM_CUS_ADD",
+        null
+      ],
+      [
+        "AM_AMOTA_ADD",
+        null
+      ],
+      [
+        "AM_UTIL_FAULTISR_PRINT",
+        null
+      ],
+      [
+        "SEC_ECC_CFG",
+        "SEC_ECC_CFG_HCI"
+      ],
+      [
+        "RTT_LOG_ENABLED",
+        null
+      ],
+      [
+        "DEBUG_ENABLED",
+        null
+      ],
+      [
+        "SYS_RTC_COUNTER_PORT",
+        "2"
+      ],
+      [
+        "TWI0_ENABLED",
+        null
+      ],
+      [
+        "SPI0_ENABLED",
+        null
+      ],
+      [
+        "SPI1_ENABLED",
+        null
+      ],
+      [
+        "BLE_SUPPORT",
+        null
+      ],
+      [
+        "ATCMD_CUST_TABLE_SIZE",
+        "64"
+      ],
+      [
+        "SX1262_CHIP",
+        null
+      ],
+      [
+        "ARDUINO_AM_AP3_SFE_ARTEMIS_DK",
+        null
+      ],
+      [
+        "SOFT_SE",
+        null
+      ],
+      [
+        "SECURE_ELEMENT_PRE_PROVISIONED",
+        null
+      ],
+      [
+        "LORAMAC_CLASSB_ENABLED",
+        null
+      ],
+      [
+        "BLE_CENTRAL_SUPPORT",
+        null
+      ],
+      [
+        "SUPPORT_BLE",
+        null
+      ],
+      [
+        "SUPPORT_SPI",
+        null
+      ],
+      [
+        "RUI_SDK",
+        null
+      ],
+      [
+        "SUPPORT_LORA",
+        null
+      ],
+      [
+        "SUPPORT_LORA_P2P",
+        null
+      ],
+      [
+        "REGION_AS923",
+        null
+      ],
+      [
+        "REGION_AU915",
+        null
+      ],
+      [
+        "REGION_EU868",
+        null
+      ],
+      [
+        "REGION_KR920",
+        null
+      ],
+      [
+        "REGION_IN865",
+        null
+      ],
+      [
+        "REGION_US915",
+        null
+      ],
+      [
+        "REGION_RU864",
+        null
+      ],
+      [
+        "REGION_LA915",
+        null
+      ],
+      [
+        "CFG_DEBUG",
+        "0"
+      ],
+      [
+        "CFG_LOGGER",
+        "1"
+      ],
+      [
+        "CFG_SYSVIEW",
+        "0"
+      ],
+      [
+        "SUPPORT_AT",
+        null
+      ]
+    ],
+    "cpppath": [
+      "{bsp}/variants/WisCore_RAK11720_Board",
+      "{bsp}/cores/apollo3/component/core/mcu/apollo3",
+      "{bsp}/cores/apollo3/component/core/mcu/apollo3/uhal",
+      "{bsp}/cores/apollo3/component/udrv",
+      "{bsp}/cores/apollo3/component/udrv/serial",
+      "{bsp}/cores/apollo3/component/udrv/timer",
+      "{bsp}/cores/apollo3/component/udrv/delay",
+      "{bsp}/cores/apollo3/component/udrv/spimst",
+      "{bsp}/cores/apollo3/component/udrv/powersave",
+      "{bsp}/cores/apollo3/component/udrv/gpio",
+      "{bsp}/cores/apollo3/component/udrv/rtc",
+      "{bsp}/cores/apollo3/component/udrv/twimst",
+      "{bsp}/cores/apollo3/component/udrv/dfu",
+      "{bsp}/cores/apollo3/component/udrv/crypto",
+      "{bsp}/cores/apollo3/component/udrv/trng",
+      "{bsp}/cores/apollo3/component/udrv/pwm",
+      "{bsp}/cores/apollo3/component/udrv/adc",
+      "{bsp}/cores/apollo3/component/udrv/system",
+      "{bsp}/cores/apollo3/component/udrv/ble",
+      "{bsp}/cores/apollo3/component/udrv/flash",
+      "{bsp}/cores/apollo3/component/udrv/wdt",
+      "{bsp}/cores/apollo3/component/udrv/pdm",
+      "{bsp}/cores/apollo3/component/service/lora",
+      "{bsp}/cores/apollo3/component/service/lora/packages",
+      "{bsp}/cores/apollo3/component/service/lora/LmHandler",
+      "{bsp}/cores/apollo3/component/service/runtimeConfig",
+      "{bsp}/cores/apollo3/component/service/nvm",
+      "{bsp}/cores/apollo3/component/service/battery",
+      "{bsp}/cores/apollo3/component/service/debug",
+      "{bsp}/cores/apollo3/component/service/mode",
+      "{bsp}/cores/apollo3/component/service/mode/cli",
+      "{bsp}/cores/apollo3/component/service/mode/transparent",
+      "{bsp}/cores/apollo3/component/service/mode/protocol",
+      "{bsp}/cores/apollo3/component/rui_v3_api",
+      "{bsp}/cores/apollo3/component/rui_v3_api/avr",
+      "{bsp}/cores/apollo3/component/fund/event_queue",
+      "{bsp}/cores/apollo3/component/fund/circular_queue",
+      "{bsp}/cores/apollo3/external/lora/LoRaMac-node-4.7.0/src/mac",
+      "{bsp}/cores/apollo3/external/lora/LoRaMac-node-4.7.0/src/mac/region",
+      "{bsp}/cores/apollo3/external/lora/LoRaMac-node-4.7.0/src/radio",
+      "{bsp}/cores/apollo3/external/lora/LoRaMac-node-4.7.0/src/system",
+      "{bsp}/cores/apollo3/external/lora/LoRaMac-node-4.7.0/src/peripherals",
+      "{bsp}/cores/apollo3/external/lora/LoRaMac-node-4.7.0/src/apps/LoRaMac/common/LmHandler",
+      "{bsp}/cores/apollo3/external/lora/LoRaMac-node-4.7.0/src/boards",
+      "{bsp}/cores/apollo3/external/AmbiqSuiteSDK",
+      "{bsp}/cores/apollo3/external/AmbiqSuiteSDK/bootloader",
+      "{bsp}/cores/apollo3/external/AmbiqSuiteSDK/ambiq_ble/apps/amota",
+      "{bsp}/cores/apollo3/external/AmbiqSuiteSDK/ambiq_ble/services",
+      "{bsp}/cores/apollo3/external/AmbiqSuiteSDK/ambiq_ble/profiles/amota",
+      "{bsp}/cores/apollo3/external/AmbiqSuiteSDK/utils",
+      "{bsp}/cores/apollo3/external/AmbiqSuiteSDK/CMSIS/AmbiqMicro/Include",
+      "{bsp}/cores/apollo3/external/AmbiqSuiteSDK/CMSIS/ARM/Include",
+      "{bsp}/cores/apollo3/external/AmbiqSuiteSDK/devices",
+      "{bsp}/cores/apollo3/external/AmbiqSuiteSDK/mcu/apollo3",
+      "{bsp}/cores/apollo3/external/AmbiqSuiteSDK/mcu/apollo3/regs",
+      "{bsp}/cores/apollo3/external/AmbiqSuiteSDK/third_party/FreeRTOSv10.1.1/Source",
+      "{bsp}/cores/apollo3/external/AmbiqSuiteSDK/third_party/FreeRTOSv10.1.1/Source/include",
+      "{bsp}/cores/apollo3/external/AmbiqSuiteSDK/third_party/FreeRTOSv10.1.1/Source/portable/GCC/AMapollo2",
+      "{bsp}/cores/apollo3/external/AmbiqSuiteSDK/third_party/FreeRTOSv10.1.1/Source/portable/MemMang",
+      "{bsp}/cores/apollo3/external/AmbiqSuiteSDK/third_party/cordio/ble-profiles/sources/profiles/gatt",
+      "{bsp}/cores/apollo3/external/AmbiqSuiteSDK/third_party/cordio/ble-profiles/sources/profiles/hid",
+      "{bsp}/cores/apollo3/external/AmbiqSuiteSDK/third_party/cordio/ble-profiles/sources/profiles/uribeacon",
+      "{bsp}/cores/apollo3/external/AmbiqSuiteSDK/third_party/cordio/ble-profiles/sources/profiles/bas",
+      "{bsp}/cores/apollo3/external/AmbiqSuiteSDK/third_party/cordio/ble-profiles/sources/profiles/hrps",
+      "{bsp}/cores/apollo3/external/AmbiqSuiteSDK/third_party/cordio/ble-profiles/sources/profiles/include",
+      "{bsp}/cores/apollo3/external/AmbiqSuiteSDK/third_party/cordio/ble-profiles/sources/profiles",
+      "{bsp}/cores/apollo3/external/AmbiqSuiteSDK/third_party/cordio/ble-profiles/sources/profiles/rscp",
+      "{bsp}/cores/apollo3/external/AmbiqSuiteSDK/third_party/cordio/ble-profiles/sources/profiles/gap",
+      "{bsp}/cores/apollo3/external/AmbiqSuiteSDK/third_party/cordio/ble-profiles/sources/apps",
+      "{bsp}/cores/apollo3/external/AmbiqSuiteSDK/third_party/cordio/ble-profiles/sources/apps/app",
+      "{bsp}/cores/apollo3/external/AmbiqSuiteSDK/third_party/cordio/ble-profiles/sources/services",
+      "{bsp}/cores/apollo3/external/AmbiqSuiteSDK/third_party/cordio/ble-profiles/include/app",
+      "{bsp}/cores/apollo3/external/AmbiqSuiteSDK/third_party/cordio/ble-host/sources/hci/ambiq/apollo3",
+      "{bsp}/cores/apollo3/external/AmbiqSuiteSDK/third_party/cordio/ble-host/sources/hci/ambiq",
+      "{bsp}/cores/apollo3/external/AmbiqSuiteSDK/third_party/cordio/ble-host/sources/sec/common",
+      "{bsp}/cores/apollo3/external/AmbiqSuiteSDK/third_party/cordio/ble-host/sources/stack/dm",
+      "{bsp}/cores/apollo3/external/AmbiqSuiteSDK/third_party/cordio/ble-host/sources/stack/l2c",
+      "{bsp}/cores/apollo3/external/AmbiqSuiteSDK/third_party/cordio/ble-host/sources/stack/hci",
+      "{bsp}/cores/apollo3/external/AmbiqSuiteSDK/third_party/cordio/ble-host/sources/stack/att",
+      "{bsp}/cores/apollo3/external/AmbiqSuiteSDK/third_party/cordio/ble-host/sources/stack/cfg",
+      "{bsp}/cores/apollo3/external/AmbiqSuiteSDK/third_party/cordio/ble-host/sources/stack/smp",
+      "{bsp}/cores/apollo3/external/AmbiqSuiteSDK/third_party/cordio/ble-host/include",
+      "{bsp}/cores/apollo3/external/AmbiqSuiteSDK/third_party/cordio/wsf/sources",
+      "{bsp}/cores/apollo3/external/AmbiqSuiteSDK/third_party/cordio/wsf/sources/util",
+      "{bsp}/cores/apollo3/external/AmbiqSuiteSDK/third_party/cordio/wsf/sources/port/freertos",
+      "{bsp}/cores/apollo3/external/AmbiqSuiteSDK/third_party/cordio/wsf/include",
+      "{bsp}/cores/apollo3/external/AmbiqSuiteSDK/third_party/uecc",
+      "{bsp}/cores/apollo3/external/AmbiqSuiteSDK/third_party/mbedtls-2.4.2/include",
+      "{bsp}/cores/apollo3/external/RTT/RTT",
+      "{bsp}/cores/apollo3/external/RTT/Config",
+      "{bsp}/cores/apollo3/external/libraries/common",
+      "{bsp}/cores/apollo3/external/libraries/debug",
+      "{bsp}/cores/apollo3/external/libraries/ambiq_log",
+      "{bsp}/cores/apollo3/external/FatFs/source",
+      "{bsp}/cores/apollo3"
+    ],
+    "linkflags": [
+      "-Os",
+      "-Wl,--gc-sections",
+      "-Wl,-Map,$BUILD_DIR/${PROGNAME}.map",
+      "-mcpu=cortex-m4",
+      "-mthumb",
+      "-mthumb",
+      "-mfloat-abi=hard",
+      "-mfpu=fpv4-sp-d16",
+      "-u",
+      "_printf_float",
+      "-Wl,--cref",
+      "-Wl,--check-sections",
+      "-Wl,--gc-sections",
+      "-Wl,--unresolved-symbols=report-all",
+      "-Wl,--warn-common",
+      "--specs=nano.specs",
+      "--specs=nosys.specs",
+      "-nostartfiles"
+    ],
+    "libpath": [
+      "{bsp}/cores/apollo3/app",
+      "{bsp}/cores/apollo3/component/core/mcu/apollo3",
+      "{bsp}/cores/apollo3/component/core/mcu/apollo3/uhal",
+      "{bsp}/cores/apollo3/external",
+      "{bsp}/cores/apollo3/component/udrv/serial",
+      "{bsp}/cores/apollo3/component/udrv/flash",
+      "{bsp}/cores/apollo3/component/udrv/timer",
+      "{bsp}/cores/apollo3/component/service/nvm",
+      "{bsp}/cores/apollo3/component/udrv/system",
+      "{bsp}/cores/apollo3/component/udrv/powersave",
+      "{bsp}/cores/apollo3/component/udrv/wdt",
+      "{bsp}/cores/apollo3/component/udrv/gpio",
+      "{bsp}/cores/apollo3/component/udrv/twimst",
+      "{bsp}/cores/apollo3/component/udrv/delay",
+      "{bsp}/cores/apollo3/component/udrv/rtc",
+      "{bsp}/cores/apollo3/component/service/lora",
+      "{bsp}/cores/apollo3/component/service/runtimeConfig",
+      "{bsp}/cores/apollo3/component/udrv/dfu",
+      "{bsp}/cores/apollo3/component/udrv/pwm",
+      "{bsp}/cores/apollo3/component/udrv/crypto",
+      "{bsp}/cores/apollo3/component/udrv/trng",
+      "{bsp}/cores/apollo3/component/udrv/adc",
+      "{bsp}/cores/apollo3/component/udrv/pdm",
+      "{bsp}/cores/apollo3/component/udrv/spimst",
+      "{bsp}/cores/apollo3/component/udrv/ble",
+      "{bsp}/cores/apollo3/component/service/battery",
+      "{bsp}/cores/apollo3/component/service/mode",
+      "{bsp}/cores/apollo3/component/service/debug",
+      "{bsp}/cores/apollo3/component/rui_v3_api",
+      "{bsp}/cores/apollo3/component/fund/event_queue",
+      "{bsp}/cores/apollo3/component/fund/circular_queue",
+      "{bsp}/variants/WisCore_RAK11720_Board"
+    ],
+    "libs": [
+      "c",
+      "m",
+      "nosys",
+      "stdc++"
+    ],
+    "ldscript": "{bsp}/cores/apollo3/component/core/mcu/apollo3/flash_apollo3.ld",
+    "unresolved": []
+  },
+  "options": {
+    "debug=l1": {
+      "added": {},
+      "removed": {}
+    },
+    "debug=l2": {
+      "added": {
+        "defines": [
+          [
+            "CFG_DEBUG",
+            "2"
+          ]
+        ]
+      },
+      "removed": {
+        "defines": [
+          [
+            "CFG_DEBUG",
+            "0"
+          ]
+        ]
+      }
+    },
+    "debug=l3": {
+      "added": {
+        "defines": [
+          [
+            "CFG_DEBUG",
+            "3"
+          ],
+          [
+            "CFG_SYSVIEW",
+            "1"
+          ]
+        ]
+      },
+      "removed": {
+        "defines": [
+          [
+            "CFG_DEBUG",
+            "0"
+          ],
+          [
+            "CFG_SYSVIEW",
+            "0"
+          ]
+        ]
+      }
+    },
+    "supportat=2": {
+      "added": {},
+      "removed": {
+        "defines": [
+          [
+            "SUPPORT_AT",
+            null
+          ]
+        ]
+      }
+    },
+    "supportlora=2": {
+      "added": {},
+      "removed": {
+        "defines": [
+          [
+            "SUPPORT_LORA_P2P",
+            null
+          ]
+        ]
+      }
+    },
+    "supportlora=3": {
+      "added": {},
+      "removed": {
+        "defines": [
+          [
+            "SUPPORT_LORA",
+            null
+          ]
+        ]
+      }
+    },
+    "supportlora=4": {
+      "added": {},
+      "removed": {
+        "defines": [
+          [
+            "SUPPORT_LORA",
+            null
+          ],
+          [
+            "SUPPORT_LORA_P2P",
+            null
+          ]
+        ]
+      }
+    },
+    "supportAS923=2": {
+      "added": {},
+      "removed": {
+        "defines": [
+          [
+            "REGION_AS923",
+            null
+          ]
+        ]
+      }
+    },
+    "supportAU915=2": {
+      "added": {},
+      "removed": {
+        "defines": [
+          [
+            "REGION_AU915",
+            null
+          ]
+        ]
+      }
+    },
+    "supportCN470=1": {
+      "added": {
+        "defines": [
+          [
+            "REGION_CN470",
+            null
+          ]
+        ]
+      },
+      "removed": {}
+    },
+    "supportCN779=1": {
+      "added": {
+        "defines": [
+          [
+            "REGION_CN779",
+            null
+          ]
+        ]
+      },
+      "removed": {}
+    },
+    "supportEU433=1": {
+      "added": {
+        "defines": [
+          [
+            "REGION_EU433",
+            null
+          ]
+        ]
+      },
+      "removed": {}
+    },
+    "supportEU868=2": {
+      "added": {},
+      "removed": {
+        "defines": [
+          [
+            "REGION_EU868",
+            null
+          ]
+        ]
+      }
+    },
+    "supportKR920=2": {
+      "added": {},
+      "removed": {
+        "defines": [
+          [
+            "REGION_KR920",
+            null
+          ]
+        ]
+      }
+    },
+    "supportIN865=2": {
+      "added": {},
+      "removed": {
+        "defines": [
+          [
+            "REGION_IN865",
+            null
+          ]
+        ]
+      }
+    },
+    "supportUS915=2": {
+      "added": {},
+      "removed": {
+        "defines": [
+          [
+            "REGION_US915",
+            null
+          ]
+        ]
+      }
+    },
+    "supportRU864=2": {
+      "added": {},
+      "removed": {
+        "defines": [
+          [
+            "REGION_RU864",
+            null
+          ]
+        ]
+      }
+    },
+    "supportLA915=2": {
+      "added": {},
+      "removed": {
+        "defines": [
+          [
+            "REGION_LA915",
+            null
+          ]
+        ]
+      }
+    }
+  },
+  "hosts": {}
+}

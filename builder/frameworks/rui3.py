@@ -34,6 +34,7 @@ board = env.BoardConfig()
 
 sys.path.insert(0, os.path.join(platform.get_dir(), "builder"))
 import buildtime  # noqa: E402
+import rui3_flags  # noqa: E402
 import rui3_recipe  # noqa: E402
 
 
@@ -114,12 +115,48 @@ def single_arguments(flags):
             if "$" in flag else flag for flag in flags]
 
 
+# The recipes' extra flags hold defines whose names are not identifiers, such
+# as -DRAK3372+RAK5005-O_V1.0: GCC defines RAK3372 with the rest as its body,
+# and warns about the missing space in every C++ file. The BSP tests those
+# macros, so they must stay exactly as they are; they go into a header
+# instead, written with the space (the same macros, without the warning), and
+# force-included (-include, read after every -D and -U) into every C, C++ and
+# assembler file. The header hides no other warning. (The BSP headers' own
+# macro redefinitions, which also warned in every file, are fixed in the BSP
+# packages; see tools/bsp_patches.py.)
+# Its path is relative to the project, like the build folder in the recipe
+# flags (see flags_build_dir), except for the IDE's IntelliSense data (the
+# idedata targets), which compiles nothing and gets the full path.
+cmdline_defines, forced_defines = rui3_flags.split_defines(
+    cfg.defines, [flag[2:] for flag in cfg.ccflags if flag.startswith("-U")])
+if forced_defines:
+    forced_header = os.path.join("FrameworkRUI3Defines", "rui3_defines.h")
+    header_text = rui3_flags.forced_defines_header(forced_defines)
+    header_path = os.path.join(env.subst("$BUILD_DIR"), forced_header)
+    # SCons scans #include lines, not -include flags, so no object depends on
+    # this header, and a change to it alone would rebuild nothing. Its text
+    # follows the board's recipe flags, which change only with the board
+    # (platformio.ini changes, and PlatformIO cleans the build folder) or
+    # with the BSP's version (ARDUINO_BSP_VERSION on the command line changes,
+    # and every file rebuilds). It is rewritten only when its text changes.
+    old_text = None
+    if os.path.isfile(header_path):
+        with open(header_path) as f:
+            old_text = f.read()
+    if old_text != header_text:
+        os.makedirs(os.path.dirname(header_path), exist_ok=True)
+        with open(header_path, "w") as f:
+            f.write(header_text)
+    ide_data = bool({"idedata", "__idedata"} & set(COMMAND_LINE_TARGETS))
+    header_dir = env.subst("$BUILD_DIR") if ide_data else flags_build_dir()
+    env.Append(CPPFLAGS=["-include", os.path.join(header_dir, forced_header)])
+
 env.Append(
     ASFLAGS=single_arguments(cfg.asflags),
     CCFLAGS=single_arguments(cfg.ccflags),
     CFLAGS=single_arguments(cfg.cflags),
     CXXFLAGS=single_arguments(cfg.cxxflags),
-    CPPDEFINES=[cppdefine(name, value) for name, value in cfg.defines],
+    CPPDEFINES=[cppdefine(name, value) for name, value in cmdline_defines],
     CPPPATH=cfg.cpppath,
     LINKFLAGS=single_arguments(cfg.linkflags),
     LIBPATH=cfg.libpath,

@@ -1,0 +1,767 @@
+{
+  "board": "rak4631",
+  "upstream_board": "WisCoreRAK4631Board",
+  "bsp": "v4.3.0_400",
+  "default": {
+    "selections": {
+      "softdevice": "s140v6",
+      "debug": "l0",
+      "supportnfc": "1",
+      "supportat": "1",
+      "supportlora": "1",
+      "supportAS923": "1",
+      "supportAU915": "1",
+      "supportCN470": "2",
+      "supportCN779": "2",
+      "supportEU433": "2",
+      "supportEU868": "1",
+      "supportKR920": "1",
+      "supportIN865": "1",
+      "supportUS915": "1",
+      "supportRU864": "1",
+      "supportLA915": "1"
+    },
+    "ccflags": [
+      "-mcpu=cortex-m4",
+      "-mthumb",
+      "-g",
+      "-mfloat-abi=hard",
+      "-mfpu=fpv4-sp-d16",
+      "-u",
+      "_printf_float",
+      "-ffunction-sections",
+      "-fdata-sections",
+      "-nostdlib",
+      "--param",
+      "max-inline-insns-single=500",
+      "-Os"
+    ],
+    "cflags": [
+      "-std=gnu11"
+    ],
+    "cxxflags": [
+      "-std=gnu++11",
+      "-fno-threadsafe-statics",
+      "-fno-rtti",
+      "-fno-exceptions"
+    ],
+    "asflags": [
+      "-g",
+      "-x",
+      "assembler-with-cpp",
+      "-Os"
+    ],
+    "warning_flags": [
+      "-w"
+    ],
+    "defines": [
+      [
+        "F_CPU",
+        "64000000"
+      ],
+      [
+        "ARDUINO",
+        "10607"
+      ],
+      [
+        "ARDUINO_WisCore_RAK4631_Board",
+        null
+      ],
+      [
+        "ARDUINO_ARCH_NRF52",
+        null
+      ],
+      [
+        "ARDUINO_BSP_VERSION",
+        "\"4.3.0\""
+      ],
+      [
+        "RAK4631_V2.0+RAK5005-O_V1.0",
+        null
+      ],
+      [
+        "rak4630",
+        null
+      ],
+      [
+        "WISBLOCK_BASE_5005_O",
+        null
+      ],
+      [
+        "USBCON",
+        null
+      ],
+      [
+        "USB_VID",
+        "0x239A"
+      ],
+      [
+        "USB_PID",
+        "0x8029"
+      ],
+      [
+        "USB_MANUFACTURER",
+        "\"RAKwireless\""
+      ],
+      [
+        "USB_PRODUCT",
+        "\"WisCore RAK4631 Board\""
+      ],
+      [
+        "LORA_STACK_104",
+        null
+      ],
+      [
+        "LORA_IO_SPI_PORT",
+        "2"
+      ],
+      [
+        "SYS_RTC_COUNTER_PORT",
+        "2"
+      ],
+      [
+        "ATCMD_CUST_TABLE_SIZE",
+        "64"
+      ],
+      [
+        "WAN_TYPE",
+        "0"
+      ],
+      [
+        "LORA_STACK_VER",
+        "0x040700"
+      ],
+      [
+        "BATTERY_LEVEL_SUPPORT",
+        null
+      ],
+      [
+        "BLE_CENTRAL_SUPPORT",
+        null
+      ],
+      [
+        "APP_TIMER_V2",
+        null
+      ],
+      [
+        "APP_TIMER_V2_RTC1_ENABLED",
+        null
+      ],
+      [
+        "BOARD_PCA10056",
+        null
+      ],
+      [
+        "S140",
+        null
+      ],
+      [
+        "CONFIG_GPIO_AS_PINRESET",
+        null
+      ],
+      [
+        "FLOAT_ABI_HARD",
+        null
+      ],
+      [
+        "NRF52840_XXAA",
+        null
+      ],
+      [
+        "NRF_SD_BLE_API_VERSION",
+        "6"
+      ],
+      [
+        "USER_UART",
+        null
+      ],
+      [
+        "USBD_CDC",
+        null
+      ],
+      [
+        "BLE_SUPPORT",
+        null
+      ],
+      [
+        "DFU_SUPPORT",
+        null
+      ],
+      [
+        "BL_SETTINGS_ACCESS_ONLY",
+        null
+      ],
+      [
+        "NRF_DFU_SVCI_ENABLED",
+        null
+      ],
+      [
+        "NRF_DFU_TRANSPORT_BLE",
+        "1"
+      ],
+      [
+        "SOFT_SE",
+        null
+      ],
+      [
+        "SECURE_ELEMENT_PRE_PROVISIONED",
+        null
+      ],
+      [
+        "LORAMAC_CLASSB_ENABLED",
+        null
+      ],
+      [
+        "SOFTDEVICE_PRESENT",
+        null
+      ],
+      [
+        "SWI_DISABLE0",
+        null
+      ],
+      [
+        "__HEAP_SIZE",
+        "7168"
+      ],
+      [
+        "__STACK_SIZE",
+        "7168"
+      ],
+      [
+        "DEBUG",
+        null
+      ],
+      [
+        "SUPPORT_USB",
+        null
+      ],
+      [
+        "SUPPORT_BLE",
+        null
+      ],
+      [
+        "SUPPORT_NFC",
+        null
+      ],
+      [
+        "SUPPORT_SPI",
+        null
+      ],
+      [
+        "RUI_SDK",
+        null
+      ],
+      [
+        "SUPPORT_LORA",
+        null
+      ],
+      [
+        "SUPPORT_LORA_P2P",
+        null
+      ],
+      [
+        "REGION_AS923",
+        null
+      ],
+      [
+        "REGION_AU915",
+        null
+      ],
+      [
+        "REGION_EU868",
+        null
+      ],
+      [
+        "REGION_KR920",
+        null
+      ],
+      [
+        "REGION_IN865",
+        null
+      ],
+      [
+        "REGION_US915",
+        null
+      ],
+      [
+        "REGION_RU864",
+        null
+      ],
+      [
+        "REGION_LA915",
+        null
+      ],
+      [
+        "CFG_DEBUG",
+        "0"
+      ],
+      [
+        "CFG_LOGGER",
+        "1"
+      ],
+      [
+        "CFG_SYSVIEW",
+        "0"
+      ],
+      [
+        "CONFIG_NFCT_PINS_AS_GPIOS",
+        null
+      ],
+      [
+        "AUTO_DISPLAY_CELLULAR_RESPONSE",
+        null
+      ],
+      [
+        "SUPPORT_AT",
+        null
+      ]
+    ],
+    "cpppath": [
+      "{bsp}/variants/WisCore_RAK4631_Board",
+      "{bsp}/cores/nRF5/component/core/mcu/nrf52840",
+      "{bsp}/cores/nRF5/component/core/mcu/nrf52840/uhal",
+      "{bsp}/cores/nRF5/component/core/mcu/nrf52840/uhal/serial",
+      "{bsp}/cores/nRF5/component/udrv",
+      "{bsp}/cores/nRF5/component/udrv/serial",
+      "{bsp}/cores/nRF5/component/udrv/timer",
+      "{bsp}/cores/nRF5/component/udrv/delay",
+      "{bsp}/cores/nRF5/component/udrv/spimst",
+      "{bsp}/cores/nRF5/component/udrv/powersave",
+      "{bsp}/cores/nRF5/component/udrv/gpio",
+      "{bsp}/cores/nRF5/component/udrv/rtc",
+      "{bsp}/cores/nRF5/component/udrv/twimst",
+      "{bsp}/cores/nRF5/component/udrv/dfu",
+      "{bsp}/cores/nRF5/component/udrv/crypto",
+      "{bsp}/cores/nRF5/component/udrv/trng",
+      "{bsp}/cores/nRF5/component/udrv/pwm",
+      "{bsp}/cores/nRF5/component/udrv/adc",
+      "{bsp}/cores/nRF5/component/udrv/system",
+      "{bsp}/cores/nRF5/component/udrv/ble",
+      "{bsp}/cores/nRF5/component/udrv/flash",
+      "{bsp}/cores/nRF5/component/udrv/wdt",
+      "{bsp}/cores/nRF5/component/udrv/nfc",
+      "{bsp}/cores/nRF5/component/udrv/pdm",
+      "{bsp}/cores/nRF5/component/service/lora",
+      "{bsp}/cores/nRF5/component/service/lora/packages",
+      "{bsp}/cores/nRF5/component/service/lora/LmHandler",
+      "{bsp}/cores/nRF5/component/service/runtimeConfig",
+      "{bsp}/cores/nRF5/component/service/nvm",
+      "{bsp}/cores/nRF5/component/service/battery",
+      "{bsp}/cores/nRF5/component/service/debug",
+      "{bsp}/cores/nRF5/component/service/mode",
+      "{bsp}/cores/nRF5/component/service/mode/cli",
+      "{bsp}/cores/nRF5/component/service/mode/transparent",
+      "{bsp}/cores/nRF5/component/service/mode/protocol",
+      "{bsp}/cores/nRF5/component/rui_v3_api",
+      "{bsp}/cores/nRF5/component/rui_v3_api/avr",
+      "{bsp}/cores/nRF5/component/fund/event_queue",
+      "{bsp}/cores/nRF5/component/fund/circular_queue",
+      "{bsp}/cores/nRF5/external/lora/LoRaMac-node-4.7.0/src/mac",
+      "{bsp}/cores/nRF5/external/lora/LoRaMac-node-4.7.0/src/mac/region",
+      "{bsp}/cores/nRF5/external/lora/LoRaMac-node-4.7.0/src/radio",
+      "{bsp}/cores/nRF5/external/lora/LoRaMac-node-4.7.0/src/system",
+      "{bsp}/cores/nRF5/external/lora/LoRaMac-node-4.7.0/src/peripherals",
+      "{bsp}/cores/nRF5/external/lora/LoRaMac-node-4.7.0/src/apps/LoRaMac/common/LmHandler",
+      "{bsp}/cores/nRF5/external/lora/LoRaMac-node-4.7.0/src/boards",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/components/libraries/log",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/components/libraries/ringbuf",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/components/libraries/log/src",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/components/libraries/memobj",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/components/libraries/mutex",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/components/softdevice/s140/headers",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/components/softdevice/s140/headers/nrf52",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/components/ble/nrf_ble_scan",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/components/libraries/queue",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/modules/nrfx/drivers/include",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/modules/nrfx/hal",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/integration/nrfx/legacy",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/components/libraries/usbd",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/components/libraries/usbd/class/cdc/acm",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/components/libraries/usbd/class/cdc",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/external/utf_converter",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/components/ble/ble_services/ble_dfu",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/components/libraries/bootloader",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/components/libraries/bootloader/ble_dfu",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/components/libraries/bootloader/dfu",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/components/libraries/pwr_mgmt",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/components/libraries/svc",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/components",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/components/libraries/experimental_section_vars",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/components/libraries/strerror",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/components/libraries/fstorage",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/components/softdevice/common",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/components/libraries/util",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/components/ble/ble_link_ctx_manager",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/components/libraries/atomic",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/components/libraries/atomic_flags",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/components/ble/ble_db_discovery",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/components/ble/nrf_ble_gatt",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/components/libraries/balloc",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/components/boards",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/components/ble/peer_manager",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/components/ble/common",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/components/ble/ble_services/ble_nus",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/components/ble/ble_services/ble_nus_c",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/components/ble/ble_advertising",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/components/libraries/timer",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/components/libraries/fds",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/components/libraries/fifo",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/components/libraries/atomic_fifo",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/components/libraries/uart",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/components/libraries/crc32",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/components/libraries/sha256",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/components/libraries/crypto",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/components/libraries/crypto/backend/cc310",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/components/libraries/crypto/backend/cc310_bl",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/components/libraries/crypto/backend/nrf_sw",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/components/libraries/crypto/backend/mbedtls",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/components/libraries/crypto/backend/oberon",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/components/libraries/crypto/backend/micro_ecc",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/modules/nrfx/mdk",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/modules/nrfx/drivers/src/prs",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/components/libraries/delay",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/integration/nrfx",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/components/libraries/bsp",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/external/segger_rtt",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/components/toolchain/cmsis/include",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/modules/nrfx",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/external/fprintf",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/components/libraries/button",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/components/libraries/pwm",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/components/ble/nrf_ble_gq",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/components/libraries/crypto/backend/optiga",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/components/libraries/crypto/backend/nrf_hw",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/external/mbedtls/include",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/external/mbedtls/include/mbedtls",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/components/libraries/crypto/backend/cifra",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/components/libraries/stack_info",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/components/libraries/sortlist",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/components/libraries/cli",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/components/libraries/cli/uart",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/components/ble/nrf_ble_qwr",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/components/ble/ble_services/ble_hids",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/components/ble/ble_services/ble_bas",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/components/ble/ble_services/ble_dis",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/components/libraries/sensorsim",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/components/libraries/scheduler",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/external/nrf_cc310_bl/include",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/external/nrf_cc310/include",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/components/nfc/t4t_lib",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/components/nfc/ndef/generic/message",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/components/nfc/ndef/text",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/components/nfc/ndef/uri",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/components/nfc/ndef/launchapp",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/components/nfc/ndef/generic/record",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/components/libraries/hardfault",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/modules/nrfx/drivers/src",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/components/nfc/platform",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/components/libraries/hardfault/nrf52",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/components/ble/ble_dtm",
+      "{bsp}/cores/nRF5/external/FatFs/source",
+      "{bsp}/cores/nRF5"
+    ],
+    "linkflags": [
+      "-Os",
+      "-Wl,--gc-sections",
+      "-Wl,-Map,$BUILD_DIR/${PROGNAME}.map",
+      "-mcpu=cortex-m4",
+      "-mthumb",
+      "-mfloat-abi=hard",
+      "-mfpu=fpv4-sp-d16",
+      "-u",
+      "_printf_float",
+      "-Wl,--cref",
+      "-Wl,--check-sections",
+      "-Wl,--gc-sections",
+      "-Wl,--unresolved-symbols=report-all",
+      "-Wl,--warn-common",
+      "--specs=nano.specs",
+      "--specs=nosys.specs"
+    ],
+    "libpath": [
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/modules/nrfx/mdk",
+      "{bsp}/cores/nRF5/app",
+      "{bsp}/cores/nRF5/component/core/mcu/nrf52840",
+      "{bsp}/cores/nRF5/component/core/mcu/nrf52840/uhal",
+      "{bsp}/cores/nRF5/external",
+      "{bsp}/cores/nRF5/component/udrv/serial",
+      "{bsp}/cores/nRF5/component/udrv/flash",
+      "{bsp}/cores/nRF5/component/udrv/timer",
+      "{bsp}/cores/nRF5/component/service/nvm",
+      "{bsp}/cores/nRF5/component/udrv/system",
+      "{bsp}/cores/nRF5/component/udrv/powersave",
+      "{bsp}/cores/nRF5/component/udrv/wdt",
+      "{bsp}/cores/nRF5/component/udrv/gpio",
+      "{bsp}/cores/nRF5/component/udrv/twimst",
+      "{bsp}/cores/nRF5/component/udrv/delay",
+      "{bsp}/cores/nRF5/component/udrv/rtc",
+      "{bsp}/cores/nRF5/component/service/lora",
+      "{bsp}/cores/nRF5/component/service/runtimeConfig",
+      "{bsp}/cores/nRF5/component/udrv/dfu",
+      "{bsp}/cores/nRF5/component/udrv/pwm",
+      "{bsp}/cores/nRF5/component/udrv/crypto",
+      "{bsp}/cores/nRF5/component/udrv/trng",
+      "{bsp}/cores/nRF5/component/udrv/adc",
+      "{bsp}/cores/nRF5/component/udrv/pdm",
+      "{bsp}/cores/nRF5/component/udrv/spimst",
+      "{bsp}/cores/nRF5/component/udrv/ble",
+      "{bsp}/cores/nRF5/component/udrv/nfc",
+      "{bsp}/cores/nRF5/component/service/battery",
+      "{bsp}/cores/nRF5/component/service/mode",
+      "{bsp}/cores/nRF5/component/service/debug",
+      "{bsp}/cores/nRF5/component/rui_v3_api",
+      "{bsp}/cores/nRF5/component/fund/event_queue",
+      "{bsp}/cores/nRF5/component/fund/circular_queue",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/external/nrf_cc310/lib/cortex-m4/hard-float",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/external/nrf_oberon/lib/cortex-m4/hard-float",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/components/nfc/t4t_lib",
+      "{bsp}/variants/WisCore_RAK4631_Board"
+    ],
+    "libs": [
+      "c",
+      "m",
+      "nosys",
+      "stdc++",
+      "nrf_cc310_0.9.13",
+      "oberon_3.0.6",
+      "{bsp}/cores/nRF5/external/nRF5_SDK/nRF5_SDK_17.0.2_d674dde/components/nfc/t4t_lib/nfc_t4t_lib_gcc.a"
+    ],
+    "ldscript": "{bsp}/cores/nRF5/component/core/mcu/nrf52840/flash_nrf52840.ld",
+    "unresolved": []
+  },
+  "options": {
+    "debug=l1": {
+      "added": {},
+      "removed": {}
+    },
+    "debug=l2": {
+      "added": {
+        "defines": [
+          [
+            "CFG_DEBUG",
+            "2"
+          ]
+        ]
+      },
+      "removed": {
+        "defines": [
+          [
+            "CFG_DEBUG",
+            "0"
+          ]
+        ]
+      }
+    },
+    "debug=l3": {
+      "added": {
+        "defines": [
+          [
+            "CFG_DEBUG",
+            "3"
+          ],
+          [
+            "CFG_SYSVIEW",
+            "1"
+          ]
+        ]
+      },
+      "removed": {
+        "defines": [
+          [
+            "CFG_DEBUG",
+            "0"
+          ],
+          [
+            "CFG_SYSVIEW",
+            "0"
+          ]
+        ]
+      }
+    },
+    "supportnfc=2": {
+      "added": {
+        "ccflags": [
+          "-UCONFIG_NFCT_PINS_AS_GPIOS"
+        ]
+      },
+      "removed": {
+        "defines": [
+          [
+            "CONFIG_NFCT_PINS_AS_GPIOS",
+            null
+          ]
+        ]
+      }
+    },
+    "supportat=2": {
+      "added": {},
+      "removed": {
+        "defines": [
+          [
+            "SUPPORT_AT",
+            null
+          ]
+        ]
+      }
+    },
+    "supportlora=2": {
+      "added": {},
+      "removed": {
+        "defines": [
+          [
+            "SUPPORT_LORA_P2P",
+            null
+          ]
+        ]
+      }
+    },
+    "supportlora=3": {
+      "added": {},
+      "removed": {
+        "defines": [
+          [
+            "SUPPORT_LORA",
+            null
+          ]
+        ]
+      }
+    },
+    "supportlora=4": {
+      "added": {},
+      "removed": {
+        "defines": [
+          [
+            "SUPPORT_LORA",
+            null
+          ],
+          [
+            "SUPPORT_LORA_P2P",
+            null
+          ]
+        ]
+      }
+    },
+    "supportAS923=2": {
+      "added": {},
+      "removed": {
+        "defines": [
+          [
+            "REGION_AS923",
+            null
+          ]
+        ]
+      }
+    },
+    "supportAU915=2": {
+      "added": {},
+      "removed": {
+        "defines": [
+          [
+            "REGION_AU915",
+            null
+          ]
+        ]
+      }
+    },
+    "supportCN470=1": {
+      "added": {
+        "defines": [
+          [
+            "REGION_CN470",
+            null
+          ]
+        ]
+      },
+      "removed": {}
+    },
+    "supportCN779=1": {
+      "added": {
+        "defines": [
+          [
+            "REGION_CN779",
+            null
+          ]
+        ]
+      },
+      "removed": {}
+    },
+    "supportEU433=1": {
+      "added": {
+        "defines": [
+          [
+            "REGION_EU433",
+            null
+          ]
+        ]
+      },
+      "removed": {}
+    },
+    "supportEU868=2": {
+      "added": {},
+      "removed": {
+        "defines": [
+          [
+            "REGION_EU868",
+            null
+          ]
+        ]
+      }
+    },
+    "supportKR920=2": {
+      "added": {},
+      "removed": {
+        "defines": [
+          [
+            "REGION_KR920",
+            null
+          ]
+        ]
+      }
+    },
+    "supportIN865=2": {
+      "added": {},
+      "removed": {
+        "defines": [
+          [
+            "REGION_IN865",
+            null
+          ]
+        ]
+      }
+    },
+    "supportUS915=2": {
+      "added": {},
+      "removed": {
+        "defines": [
+          [
+            "REGION_US915",
+            null
+          ]
+        ]
+      }
+    },
+    "supportRU864=2": {
+      "added": {},
+      "removed": {
+        "defines": [
+          [
+            "REGION_RU864",
+            null
+          ]
+        ]
+      }
+    },
+    "supportLA915=2": {
+      "added": {},
+      "removed": {
+        "defines": [
+          [
+            "REGION_LA915",
+            null
+          ]
+        ]
+      }
+    }
+  },
+  "hosts": {}
+}

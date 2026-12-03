@@ -409,10 +409,17 @@ navigation, such as go to definition, follows the environment picked there.
 
 ## Troubleshooting
 
-**The build shows warnings from RAK's headers.** Lines such as `"PIN_SPI_MISO" redefined` or
-`ISO C++11 requires whitespace after the macro name` come from the BSP's own headers and board
-definitions. The Arduino IDE builds with `-w` and hides them; the platform keeps warnings on for
-your code, and so also shows the ones in the headers it includes. They are harmless.
+**Where did the warnings from RAK's headers go?** Earlier versions showed warnings such as
+`"PIN_SPI_MISO" redefined` or `ISO C++11 requires whitespace after the macro name` in every file
+that included RAK's headers. Both come from slips in RAK's BSP: headers that define a macro a
+second time, and board defines with a malformed name. The platform now fixes them instead of
+hiding them. The BSP packages have an `#undef` before each of those redefinitions, and the
+malformed defines reach the compiler through a generated header
+(`-include .../FrameworkRUI3Defines/rui3_defines.h` in `pio run -v`), with the same macros.
+Every other warning still shows, including the ones your code causes inside RAK's macros and
+templates, such as `constrain()` or `max()` with mixed signed and unsigned values. One side
+effect: if your code defines one of the macros RAK redefines, such as `LED_BUILTIN`, before
+including `Arduino.h`, RAK's definition replaces yours without a warning.
 
 **A library's header is not found.** Check that the environment says `framework = arduino`:
 under any other name, PlatformIO skips the libraries that Arduino libraries depend on (see
@@ -554,6 +561,15 @@ Tests (the upload tests need pyserial, so use PlatformIO's Python):
 
 ```bash
 ~/.platformio/penv/bin/python -m unittest discover -s tests
+```
+
+They include a snapshot of every board's compiler and linker settings, each menu option included,
+as the platform reads them from the pinned BSP (in `dist/`, or installed). A BSP update or a change
+to the recipe reader shows up as a difference there; when it is intended, rewrite the snapshots
+and review their diff:
+
+```bash
+RUI3_UPDATE_SNAPSHOT=1 python -m unittest tests.test_rui3_snapshot
 ```
 
 CI runs on every push to `master` and every pull request: the unit tests, the generated-file

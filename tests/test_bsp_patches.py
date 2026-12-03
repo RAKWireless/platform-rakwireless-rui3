@@ -182,5 +182,115 @@ class PruneTest(unittest.TestCase):
     def test_prune_has_a_note(self):
         self.assertTrue(any("Projects/" in name for name, _ in bsp_patches.PATCH_NOTES))
 
+
+STM32_API = os.path.join("cores", "STM32WLE", "component", "rui_v3_api")
+WSTRING = os.path.join(STM32_API, "WString.h")
+VARIANT_MACROS = ("NUM_ANALOG_INPUTS", "PIN_SPI_MISO", "PIN_SPI_MOSI", "PIN_SPI_SCK",
+                  "PIN_WIRE_SDA", "PIN_WIRE_SCL")
+
+
+class RedefinitionPatchTest(unittest.TestCase):
+    def setUp(self):
+        self.root = tempfile.mkdtemp(prefix="bsp-redef-")
+        self.addCleanup(shutil.rmtree, self.root)
+        self.log = []
+
+    def make_stm32(self, eol="\n"):
+        write(os.path.join(self.root, WSTRING),
+              "#pragma once\n#define strncpy_P(dest, src, size) strncpy((dest), (src), (size))\n"
+              "#define PGM_P const char *\n", eol)
+        write(os.path.join(self.root, STM32_API, "ruiTop.h"),
+              "#include \"variant.h\"\n  #  define LED_BUILTIN GREEN_LED\n", eol)
+        for variant in ("WisDuo_A_Board", "WisDuo_B_Board"):
+            write(os.path.join(self.root, "variants", variant, "variant.h"),
+                  "".join("#define %s 1\n" % name for name in VARIANT_MACROS) + "#define LED_BUILTIN PIN_LED1\n", eol)
+
+    def patch(self):
+        return bsp_patches.apply_redefinition_patches(self.root, "STM32WLE", log=self.log.append)
+
+    def test_undef_goes_before_each_listed_define(self):
+        self.make_stm32()
+        changed = self.patch()
+        self.assertEqual(len(changed), 4)
+        self.assertEqual(self.log, [])
+        self.assertEqual(read(os.path.join(self.root, WSTRING)),
+                         "#pragma once\n#undef strncpy_P\n"
+                         "#define strncpy_P(dest, src, size) strncpy((dest), (src), (size))\n"
+                         "#define PGM_P const char *\n")
+        self.assertEqual(read(os.path.join(self.root, STM32_API, "ruiTop.h")),
+                         "#include \"variant.h\"\n  #undef LED_BUILTIN\n  #  define LED_BUILTIN GREEN_LED\n")
+        variant = read(os.path.join(self.root, "variants", "WisDuo_B_Board", "variant.h"))
+        for name in VARIANT_MACROS:
+            self.assertIn("#undef %s\n#define %s 1\n" % (name, name), variant)
+        # The variant's LED_BUILTIN is the first definition, so it is left as it is.
+        self.assertNotIn("#undef LED_BUILTIN", variant)
+
+    def test_second_run_changes_nothing(self):
+        self.make_stm32()
+        self.patch()
+        before = read(os.path.join(self.root, WSTRING))
+        self.assertEqual(self.patch(), [])
+        self.assertEqual(read(os.path.join(self.root, WSTRING)), before)
+
+    def test_crlf_files_keep_crlf(self):
+        self.make_stm32(eol="\r\n")
+        self.patch()
+        text = read(os.path.join(self.root, WSTRING))
+        self.assertIn("#undef strncpy_P\r\n#define strncpy_P", text)
+        self.assertEqual(text.count("\n"), text.count("\r\n"))
+
+    def test_upstream_changes_are_reported(self):
+        write(os.path.join(self.root, WSTRING), "#pragma once\n")
+        self.patch()
+        self.assertIn("  warning: %s: no #define strncpy_P to patch" % WSTRING, self.log)
+        self.assertIn("  warning: patch target not found: variants/*/variant.h", self.log)
+
+    def test_other_cores_are_left_alone(self):
+        self.make_stm32()
+        before = read(os.path.join(self.root, WSTRING))
+        for core in ("nRF5", "apollo3"):
+            bsp_patches.apply_redefinition_patches(self.root, core, log=self.log.append)
+        self.assertEqual(read(os.path.join(self.root, WSTRING)), before)
+
+    @unittest.skipUnless(HOST_CC, "no host C compiler")
+    def test_same_macros_without_the_warning(self):
+        self.make_stm32()
+        api = os.path.join(self.root, STM32_API)
+        variant = os.path.join(self.root, "variants", "WisDuo_A_Board")
+        source = os.path.join(self.root, "sketch.c")
+        write(source, "#include \"variant.h\"\n#include \"ruiTop.h\"\n#include \"WString.h\"\n")
+
+        def preprocess():
+            # GCC reports redefinitions with -E, but not with -E -dM. LC_ALL=C
+            # keeps its messages in English, with plain quotes.
+            command = [HOST_CC, "-E", "-I", api, "-I", variant, source]
+            env = dict(os.environ, LC_ALL="C")
+            warnings = subprocess.run(command, capture_output=True, text=True, env=env)
+            result = subprocess.run(command + ["-dM"], capture_output=True, text=True, env=env)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            macros = sorted(line for line in result.stdout.splitlines()
+                            if line.split()[1].split("(")[0] in VARIANT_MACROS + ("LED_BUILTIN", "strncpy_P"))
+            return macros, warnings.stderr
+
+        macros, warnings = preprocess()
+        # GCC 9 says "LED_BUILTIN" redefined, newer GCCs quote the name with
+        # single quotes, and clang (cc on macOS) says 'LED_BUILTIN' macro
+        # redefined.
+        self.assertRegex(warnings, r"LED_BUILTIN\W+(macro\s+)?redefined")
+        self.patch()
+        patched, warnings = preprocess()
+        self.assertEqual(patched, macros)
+        self.assertNotIn("redefined", warnings)
+        self.assertIn("#define LED_BUILTIN GREEN_LED", patched)
+
+    def test_apply_all_patches_redefinitions(self):
+        self.make_stm32()
+        bsp_patches.apply_all(self.root, "STM32WLE", log=self.log.append)
+        self.assertIn("#undef strncpy_P", read(os.path.join(self.root, WSTRING)))
+
+    def test_redefinitions_have_a_note(self):
+        self.assertTrue(any("redefinition" in name.lower() for name, _ in bsp_patches.PATCH_NOTES))
+
+
 if __name__ == "__main__":
     unittest.main()
