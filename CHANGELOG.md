@@ -28,7 +28,7 @@ as `bsp-<upstream tag>` releases.
 - nRF52840 uploads follow the bootloader to a new port name after `at+boot`.
 - `upload_port` accepts pyserial URLs such as `spy://COM5` and `rfc2217://host:port`.
 - Windows: installing and building stop with a clear message when a path would exceed 259 characters.
-- BSP packages are now `bsp-v4.3.0_400-2`, without STM32CubeWL's unused `Projects/` folder.
+- BSP packages are now `bsp-v4.3.0_400-3`, without STM32CubeWL's unused `Projects/` folder and with an `#undef` before each macro the headers define twice.
 - `tools/bsp.py package` refuses packages that would not install on Windows.
 
 ### Fixed
