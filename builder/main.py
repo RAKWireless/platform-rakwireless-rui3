@@ -25,6 +25,7 @@ board = env.BoardConfig()
 sys.path.insert(0, os.path.join(platform.get_dir(), "builder"))
 import apollo3_ota  # noqa: E402
 import nrf52_dfu  # noqa: E402
+import rui3_serial  # noqa: E402
 import stm32_ymodem  # noqa: E402
 
 env.Replace(
@@ -110,6 +111,24 @@ def serial_upload(module, error, check_version=False):
             return 1
         return None
     return action
+
+
+def find_upload_port(target, source, env):
+    # Without upload_port, PlatformIO takes the first port with the board's USB
+    # ids. Boards with the same USB serial chip share them, so with two
+    # connected it could pick the other one, and the upload would go to a
+    # board it was not built for. Stop instead and ask for upload_port.
+    if not env.subst("$UPLOAD_PORT"):
+        try:
+            ports = rui3_serial.snapshot()
+        except (rui3_serial.PortError, OSError):
+            ports = {}  # PlatformIO's own search then says what is wrong
+        message = rui3_serial.several_ports(
+            ports, board.get("build.hwids", []), env.subst("$BOARD"), env.subst("$PIOENV"))
+        if message:
+            sys.stderr.write("Error: %s\n" % message)
+            return 1
+    return env.AutodetectUploadPort()
 
 
 def upload_unsupported(target, source, env):
@@ -227,7 +246,7 @@ if upload:
         "upload",
         image,
         [
-            env.VerboseAction(env.AutodetectUploadPort, "Looking for upload port..."),
+            env.VerboseAction(find_upload_port, "Looking for upload port..."),
             env.VerboseAction(serial_upload(module, error, check_version), "Uploading $SOURCE"),
         ],
         "Upload",

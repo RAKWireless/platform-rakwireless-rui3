@@ -473,16 +473,6 @@ def _open(port, deadline=None, **settings):
         raise DfuError(str(exc))
 
 
-def usb_ids(hwids):
-    """{(vid, pid)} from PlatformIO's build.hwids ([["0x1915", "0x521F"]]) or
-    from "1915:521F" strings."""
-    ids = set()
-    for item in hwids or ():
-        vid, pid = item.split(":") if isinstance(item, str) else item
-        ids.add(tuple(v if isinstance(v, int) else int(v, 16) for v in (vid, pid)))
-    return ids
-
-
 def _present(port, ports, before):
     if port in ports:
         return True
@@ -527,7 +517,7 @@ def wait_for_bootloader_port(port, before, hwids=None, timeout=TIMEOUT):
     board's ids, or none within `timeout`, are an error that lists the new
     ports, so that the user can set upload_port.
     """
-    ids = usb_ids(hwids)
+    ids = rui3_serial.usb_ids(hwids)
     start = time.time()
     deadline = start + CONNECT_DELAY + timeout
     while True:

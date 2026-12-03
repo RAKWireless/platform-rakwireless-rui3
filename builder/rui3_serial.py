@@ -22,9 +22,10 @@ so two kinds of failure are retried:
   reported: a held port must not make the user wait out the whole deadline.
 
 open_error() turns pyserial's errors into messages that name the likely
-cause, and snapshot() lists the ports present with their USB ids. pyserial is
-imported only when a port is opened or listed, so the build can import this
-module without it.
+cause, and snapshot() lists the ports present with their USB ids.
+several_ports() stops an upload without upload_port when more than one port
+has the board's USB ids. pyserial is imported only when a port is opened or
+listed, so the build can import this module without it.
 """
 
 import errno
@@ -121,6 +122,44 @@ def describe_ports(ports):
         else:
             out.append(device)
     return ", ".join(out)
+
+
+def usb_ids(hwids):
+    """{(vid, pid)} from PlatformIO's build.hwids ([["0x1915", "0x521F"]]) or
+    from "1915:521F" strings."""
+    ids = set()
+    for item in hwids or ():
+        vid, pid = item.split(":") if isinstance(item, str) else item
+        ids.add(tuple(v if isinstance(v, int) else int(v, 16) for v in (vid, pid)))
+    return ids
+
+
+def several_ports(ports, hwids, board, env_name):
+    """The message that stops an upload without upload_port when more than one
+    port in `ports` (a snapshot()) has the board's USB ids (`hwids`); None when
+    at most one has them.
+
+    PlatformIO would take the first of them. Boards with the same USB serial
+    chip have the same ids (the RAK3172 and RAK11720 boards, for one), so it
+    could pick another board, and the upload would go to a board it was not
+    built for.
+    """
+    ids = usb_ids(hwids)
+    matching = sorted(device for device, info in ports.items() if tuple(info[:2]) in ids)
+    if len(matching) < 2:
+        return None
+    listed = []
+    for device in matching:
+        vid, pid, serial_number = ports[device][:3]
+        listed.append("%s (%04X:%04X%s)" % (
+            device, vid, pid, ", serial number %s" % serial_number if serial_number else ""))
+    return ("%d serial ports have the USB ids of the %s board: %s. Other boards can have the "
+            "same ids, so which of them to flash is not known. Set upload_port to the right "
+            "one, for example upload_port = %s under [env:%s] in platformio.ini, "
+            "--upload-port %s with "
+            "pio run -t upload, or the port button in the PlatformIO IDE's status bar. "
+            "Or connect only that board."
+            % (len(matching), board, ", ".join(listed), matching[0], env_name, matching[0]))
 
 
 def open_error(port, exc):

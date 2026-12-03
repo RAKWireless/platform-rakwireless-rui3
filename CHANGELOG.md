@@ -34,6 +34,12 @@ as `bsp-<upstream tag>` releases.
 
 ### Changed
 
+- An upload without `upload_port` stops when more than one serial port has the board's USB ids,
+  and lists them, instead of letting PlatformIO take the first. Boards with the same USB serial
+  chip share their ids (every CH340 board, such as the RAK3172 and RAK11720, has `1A86:7523`), so
+  PlatformIO could pick another board.
+- The examples set `monitor_speed = 115200`. The serial monitor opened at PlatformIO's default of
+  9600 baud, which shows garbage on boards with a USB serial chip.
 - Uploads say why a port could not be opened: held by another program such as a serial monitor,
   not connected (with the list of ports present), or, on Linux, a missing group membership. A port
   that refuses access is tried again for 2 seconds, since Windows lists a new port before it can
