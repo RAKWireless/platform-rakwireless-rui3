@@ -9,6 +9,8 @@ as `bsp-<upstream tag>` releases.
 
 ## [Unreleased]
 
+## [4.3.1] - 2026-12-03
+
 ### Added
 
 - Windows and macOS support, with a "Windows and macOS" section in the README (macOS uploads not yet tested on hardware).
@@ -65,5 +67,6 @@ First release, published as a pre-release: so far the platform has been used on 
   BSP headers.
 - Examples: `system-info` and `lorawan-otaa`.
 
-[Unreleased]: https://github.com/RAKWireless/platform-rakwireless-rui3/compare/v4.3.0...HEAD
+[Unreleased]: https://github.com/RAKWireless/platform-rakwireless-rui3/compare/v4.3.1...HEAD
+[4.3.1]: https://github.com/RAKWireless/platform-rakwireless-rui3/compare/v4.3.0...v4.3.1
 [4.3.0]: https://github.com/RAKWireless/platform-rakwireless-rui3/releases/tag/v4.3.0

@@ -42,7 +42,7 @@ downloaded on the first build.
 
 ```ini
 [env:rak4631]
-platform = https://github.com/RAKWireless/platform-rakwireless-rui3.git#v4.3.0
+platform = https://github.com/RAKWireless/platform-rakwireless-rui3.git#v4.3.1
 board = rak4631
 framework = arduino
 monitor_speed = 115200
@@ -85,23 +85,23 @@ pio device monitor       # serial monitor
 Name the repository in each environment, pinned to a release tag:
 
 ```ini
-platform = https://github.com/RAKWireless/platform-rakwireless-rui3.git#v4.3.0
+platform = https://github.com/RAKWireless/platform-rakwireless-rui3.git#v4.3.1
 ```
 
-Without `#v4.3.0`, PlatformIO uses the latest commit of the default branch. The platform version
+Without `#v4.3.1`, PlatformIO uses the latest commit of the default branch. The platform version
 follows RUI3's: platform 4.3.x builds with RUI3 4.3.0.
 
 PlatformIO needs Git for that URL. Without Git, as on most Windows machines, use the release's
 archive instead, which PlatformIO downloads and unpacks by itself:
 
 ```ini
-platform = https://github.com/RAKWireless/platform-rakwireless-rui3/archive/refs/tags/v4.3.0.zip
+platform = https://github.com/RAKWireless/platform-rakwireless-rui3/archive/refs/tags/v4.3.1.zip
 ```
 
 To install it once for all projects instead, and then refer to it by name:
 
 ```bash
-pio pkg install -g -p https://github.com/RAKWireless/platform-rakwireless-rui3.git#v4.3.0
+pio pkg install -g -p https://github.com/RAKWireless/platform-rakwireless-rui3.git#v4.3.1
 ```
 
 ```ini
@@ -161,7 +161,7 @@ Each board has the options of the Arduino IDE's board menus. Set them per enviro
 
 ```ini
 [env:rak3172]
-platform = https://github.com/RAKWireless/platform-rakwireless-rui3.git#v4.3.0
+platform = https://github.com/RAKWireless/platform-rakwireless-rui3.git#v4.3.1
 board = rak3172
 framework = arduino
 board_build.rui3.supportcn470 = on
@@ -552,8 +552,8 @@ and checks that the board then reports it (`AT+BUILDTIME=?`). The builds get a f
 Markdown report:
 
 ```bash
-python tools/hwtest.py session --ref v4.3.0           # install, build, find the boards
-python tools/hwtest.py session --ref v4.3.0 --flash   # ...and upload to each and check it
+python tools/hwtest.py session --ref v4.3.1           # install, build, find the boards
+python tools/hwtest.py session --ref v4.3.1 --flash   # ...and upload to each and check it
 python tools/hwtest.py bootcheck --board rak4631      # serial ports before and after at+boot
 ```
 
