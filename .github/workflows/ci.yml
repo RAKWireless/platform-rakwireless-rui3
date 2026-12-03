@@ -174,8 +174,8 @@ jobs:
   # turned off, as on a new installation:
   # - in the profile folder of a user whose name has spaces, the platform
   #   installed from its archive URL without Git, and the projects of the
-  #   build job built there; their images go to the comparison with the
-  #   build job's;
+  #   build job built there, below a folder with a space and an accented
+  #   letter; their images go to the comparison with the build job's;
   # - PlatformIO's core folder and a project folder at their limits, and one
   #   character over.
   # Then, with long paths on, what Python and the toolchain do with paths
@@ -190,8 +190,10 @@ jobs:
       # 20 characters, the longest user name Windows takes, with spaces. The
       # job makes the profile folder itself. Only ASCII: below a name with
       # accented letters every build fails, since the compiler reads the
-      # response files PlatformIO writes in UTF-8 in the Windows code page
-      # (the README tells users to move PlatformIO's folder then).
+      # response files PlatformIO writes in UTF-8 in the Windows code page,
+      # and they hold the BSP's paths inside PlatformIO's folder (the README
+      # tells users to move that folder then). Projects may have such letters:
+      # their paths in those files are relative.
       PROFILE_DIR: 'C:\Users\Anna Perez Rodriguez'
       # Python's UTF-8 mode is off on a user's machine too. The log still gets
       # UTF-8.
@@ -262,7 +264,10 @@ jobs:
         run: |
           [Console]::OutputEncoding = [Text.Encoding]::UTF8
           $env:PATH = $env:PATH_WITHOUT_GIT
-          $projects = "$env:PROFILE_DIR\Documents\PlatformIO\Projects"
+          # A space and an accented letter in the projects' path, written as a
+          # code point so that the encoding of this script cannot matter.
+          $projects = "$env:PROFILE_DIR\Documents\PlatformIO\Projects\Proyectos de Jos$([char]0xE9)"
+          New-Item -ItemType Directory -Force $projects | Out-Null
           $failed = @()
           foreach ($project in 'examples\system-info', 'examples\lorawan-otaa', 'tests\projects\file-paths') {
             Copy-Item -Recurse $project $projects

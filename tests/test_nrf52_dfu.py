@@ -607,11 +607,6 @@ class Nrf52PortTrackingTest(unittest.TestCase):
             self.assertEqual(dfu.wait_for_bootloader_port("spy://COM5?file=log.txt", {}, None),
                              "spy://COM5?file=log.txt")
 
-    def test_usb_ids(self):
-        self.assertEqual(dfu.usb_ids([["0x1915", "0x521F"], "1A86:7523", (0x239A, 0x8029)]),
-                         {(0x1915, 0x521F), (0x1A86, 0x7523), (0x239A, 0x8029)})
-        self.assertEqual(dfu.usb_ids(None), set())
-
     def test_cli_hwid(self):
         with mock.patch.object(dfu, "upload") as upload:
             self.assertEqual(dfu.main(["upload", "--port", "COM5", "--hwid", "1915:521F",

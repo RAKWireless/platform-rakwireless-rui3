@@ -222,5 +222,47 @@ class OpenPortTest(unittest.TestCase):
             rui3_serial.open_port("nope://x")
 
 
+class UsbIdsTest(unittest.TestCase):
+    def test_forms(self):
+        self.assertEqual(rui3_serial.usb_ids([["0x1915", "0x521F"], "1A86:7523", (0x239A, 0x8029)]),
+                         {(0x1915, 0x521F), (0x1A86, 0x7523), (0x239A, 0x8029)})
+        self.assertEqual(rui3_serial.usb_ids(None), set())
+
+
+class SeveralPortsTest(unittest.TestCase):
+    # The ports of the Windows session: a RAK4631 and two CH340 boards.
+    PORTS = {"COM1": (None, None, None), "COM3": (0x1915, 0x521F, "D6E00B4DCE96"),
+             "COM4": (0x1A86, 0x7523, None), "COM5": (0x1A86, 0x7523, None)}
+    CH340 = [["0x1A86", "0x7523"]]
+
+    def test_two_boards_with_the_same_ids(self):
+        message = rui3_serial.several_ports(self.PORTS, self.CH340, "rak11720", "rak11720")
+        self.assertEqual(
+            message,
+            "2 serial ports have the USB ids of the rak11720 board: COM4 (1A86:7523), "
+            "COM5 (1A86:7523). Other boards can have the same ids, so which of them to flash is "
+            "not known. Set upload_port to the right one, for example upload_port = COM4 under "
+            "[env:rak11720] in platformio.ini, --upload-port COM4 with pio run -t upload, or the "
+            "port button in "
+            "the PlatformIO IDE's status bar. Or connect only that board.")
+
+    def test_one_board(self):
+        # Another board with other ids and a port without USB ids do not count.
+        self.assertIsNone(rui3_serial.several_ports(self.PORTS, [["0x1915", "0x521F"]], "rak4631", "rak4631"))
+        alone = dict((k, v) for k, v in self.PORTS.items() if k != "COM5")
+        self.assertIsNone(rui3_serial.several_ports(alone, self.CH340, "rak3172", "rak3172"))
+
+    def test_no_board(self):
+        self.assertIsNone(rui3_serial.several_ports({}, self.CH340, "rak3172", "rak3172"))
+        self.assertIsNone(rui3_serial.several_ports(self.PORTS, [], "rak3172", "rak3172"))
+
+    def test_serial_numbers_tell_boards_apart(self):
+        ports = {"/dev/ttyACM1": (0x1915, 0x521F, "F00D"), "/dev/ttyACM0": (0x1915, 0x521F, "D6E00B4DCE96")}
+        message = rui3_serial.several_ports(ports, [["0x1915", "0x521F"]], "rak4631", "wisblock")
+        self.assertIn("/dev/ttyACM0 (1915:521F, serial number D6E00B4DCE96), "
+                      "/dev/ttyACM1 (1915:521F, serial number F00D).", message)
+        self.assertIn("upload_port = /dev/ttyACM0 under [env:wisblock]", message)
+
+
 if __name__ == "__main__":
     unittest.main()

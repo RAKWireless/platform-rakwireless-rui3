@@ -238,7 +238,11 @@ the AT command console or uses it for its own data. There is no button to press.
 
 Each is the board's default; all images are written to `.pio/build/<env>/`.
 
-PlatformIO finds the port from the board's USB ids. With several boards connected, name it:
+PlatformIO finds the port from the board's USB ids. Boards with the same USB serial chip share
+them: every board with a CH340 (the RAK3172 family, RAK11720, ...) has `1A86:7523`, and every
+nRF52840 board `1915:521F`. When more than one connected port has the board's ids, the upload
+stops and lists them, rather than guess. Then name the port, or pick it with the port button in
+the PlatformIO IDE's status bar:
 
 ```ini
 upload_port = /dev/ttyUSB0    ; COM5 on Windows
@@ -279,6 +283,9 @@ into `pio device monitor`:
 monitor_speed = 115200
 monitor_echo = yes
 ```
+
+Without `monitor_speed`, the monitor opens at PlatformIO's default of 9600 baud, which shows
+garbage on boards with a USB serial chip. The examples set it.
 
 `AT+VER=?` shows the firmware version and `AT+BUILDTIME=?` the time it was built, which tells
 whether an upload took.
@@ -336,6 +343,9 @@ cd examples/system-info
 pio run -e rak4631 -t upload
 ```
 
+In the PlatformIO IDE, pick your board's environment (`env:rak4631`) in the status bar first: code
+navigation, such as go to definition, follows the environment picked there.
+
 ## Troubleshooting
 
 **The build shows warnings from RAK's headers.** Lines such as `"PIN_SPI_MISO" redefined` or
@@ -363,10 +373,15 @@ the path in the message for letters outside plain ASCII, such as accents in a us
 a command file, and the compiler cannot open paths with such letters from it. Move PlatformIO's
 folder to a plain path: set the environment variable `PLATFORMIO_CORE_DIR` to a folder such as
 `C:\pio`, then open a new terminal or restart the IDE (PlatformIO installs its platforms and
-packages there again). Keep your projects on such paths too.
+packages there again). Your projects can stay where they are.
 
-**The upload cannot find the board, or picks the wrong one.** Set `upload_port` (see
-[Uploading](#uploading)), and close any serial monitor that holds the port.
+**The upload cannot find the board, or stops because several ports have its USB ids.** Set
+`upload_port` (see [Uploading](#uploading)), and close any serial monitor that holds the port.
+
+**In the PlatformIO IDE, go to definition opens another board's files.** The IDE sets up code
+navigation for one environment of the project: the one picked in the status bar, or by default
+the first in `platformio.ini` (or the first of `default_envs`). In a project for several boards,
+pick your board's environment there; the IDE then indexes that board's BSP.
 
 **An upload was interrupted.** The board stays in its bootloader. Run the upload again: the
 uploaders also work with a board that is already in its bootloader.
@@ -394,9 +409,9 @@ board's settings, which can still name the firmware the board had before. `AT+VE
 - Every change is built on Linux, Windows, an Intel Mac and an Apple Silicon Mac, and the four give
   byte-identical firmware. Uploads to all three MCU families have been tested on Linux and on
   Windows 11; on macOS they are untested so far.
-- On Windows, PlatformIO's folder and your projects need paths with only ASCII letters: the
-  compiler cannot open the BSP's files below a user name with accents (see
-  [Troubleshooting](#troubleshooting)).
+- On Windows, PlatformIO's folder needs a path with only ASCII letters: the compiler cannot open
+  the BSP's files below a user name with accents (see [Troubleshooting](#troubleshooting)). Your
+  projects can have accented letters in their path.
 - Code that uses `__FILE__` (as `assert()` does) puts its file's path into the firmware.
   PlatformIO names the project's `.cpp` and `.c` files, its `lib/` folder and the libraries it
   downloads relative to the project, so that firmware does not depend on where the project is.
