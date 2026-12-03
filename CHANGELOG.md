@@ -11,6 +11,11 @@ as `bsp-<upstream tag>` releases.
 
 ### Added
 
+- Windows and macOS support. Uploads to all three MCU families were tested on Windows 11, from the
+  command line and the PlatformIO IDE; on macOS, installing, building and finding the boards'
+  ports were tested, uploads not yet. The README's new "Windows and macOS" section covers the
+  install form for each OS (the archive URL on Windows, which needs no Git), USB drivers, port
+  names, Windows path lengths, and Rosetta 2 on Apple Silicon.
 - Continuous integration on Linux, Windows, an Intel Mac and an Apple Silicon Mac: the unit tests,
   a check of the generated board files, builds of both examples for every MCU family, and a
   comparison of the firmware images the four runners build, which fails when they differ. On

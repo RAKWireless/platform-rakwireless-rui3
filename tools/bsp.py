@@ -32,8 +32,9 @@ Examples:
   python tools/bsp.py notes --tag v4.3.0_400 --dist dist
   python tools/bsp.py upstream
 
-Standard library only, so it runs unchanged on Linux, macOS and Windows
-(upstream also needs git on the PATH).
+Standard library only. Packaging is supported on Linux and macOS (the release
+workflow runs it on Ubuntu), not on Windows, where it is not tested; the unit
+tests still run there. upstream also needs git on the PATH.
 """
 
 import argparse

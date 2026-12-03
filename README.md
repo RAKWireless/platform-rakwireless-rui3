@@ -29,6 +29,9 @@ RUI3 release needs no hand-made build settings.
 - For uploads, the board's USB port: native USB on nRF52840 boards, the CH340 USB-UART bridge of the
   WisBlock Core or breakout board on STM32WLE5 and Apollo3 boards (or a USB-UART adapter wired to
   the AT command UART of a bare WisDuo module)
+- Git, to install the platform from its Git URL. On Windows, install it from its archive URL
+  instead, which needs no Git (see [Windows and macOS](#windows-and-macos))
+- On a Mac with Apple Silicon, Rosetta 2
 
 The platform needs no other tools: the toolchain and the BSP of the board's MCU family are
 downloaded on the first build.
@@ -87,6 +90,13 @@ platform = https://github.com/RAKWireless/platform-rakwireless-rui3.git#v4.3.0
 
 Without `#v4.3.0`, PlatformIO uses the latest commit of the default branch. The platform version
 follows RUI3's: platform 4.3.x builds with RUI3 4.3.0.
+
+PlatformIO needs Git for that URL. Without Git, as on most Windows machines, use the release's
+archive instead, which PlatformIO downloads and unpacks by itself:
+
+```ini
+platform = https://github.com/RAKWireless/platform-rakwireless-rui3/archive/refs/tags/v4.3.0.zip
+```
 
 To install it once for all projects instead, and then refer to it by name:
 
@@ -245,7 +255,7 @@ stops and lists them, rather than guess. Then name the port, or pick it with the
 the PlatformIO IDE's status bar:
 
 ```ini
-upload_port = /dev/ttyUSB0    ; COM5 on Windows
+upload_port = /dev/ttyUSB0    ; COM5 on Windows, /dev/cu.usbserial-120 on macOS
 ```
 
 An STM32WLE5 board whose AT console runs at another baud rate (`AT+BAUD`) is found automatically.
@@ -289,6 +299,57 @@ garbage on boards with a USB serial chip. The examples set it.
 
 `AT+VER=?` shows the firmware version and `AT+BUILDTIME=?` the time it was built, which tells
 whether an upload took.
+
+## Windows and macOS
+
+The platform works the same on Linux, Windows (x64) and macOS, on Intel and Apple Silicon Macs.
+What differs between them:
+
+**Installing.** On Windows, install the platform from its archive URL, which needs no Git (see
+[Installing the platform](#installing-the-platform)). On macOS, Git comes with Apple's Command Line
+Tools; install them with `xcode-select --install` if `git --version` asks for them.
+
+**USB drivers.** nRF52840 boards use the operating system's own USB serial driver. For the CH340 of
+the STM32WLE5 and Apollo3 boards, Windows installs WCH's driver from Windows Update when the board
+is first plugged in (the port shows as `USB-SERIAL CH340`); without internet access, install WCH's
+CH341SER driver by hand. macOS has a CH340 driver built in, and WCH's own macOS driver works too.
+Uploads find the board by its USB ids, whichever driver gives the port.
+
+**Port names:**
+
+| | nRF52840 (native USB) | CH340 |
+|---|---|---|
+| Windows | `COM3` | `COM4` |
+| macOS | `/dev/cu.usbmodem<serial number>1` | `/dev/cu.usbserial-<location>` (Apple's driver), `/dev/cu.wchusbserial<...>` (WCH's) |
+| Linux | `/dev/ttyACM0` | `/dev/ttyUSB0` |
+
+**Serial monitor.** Close it before uploading. On Windows a serial port has one owner, so while a
+monitor holds it the upload cannot open it, and stops after a few seconds saying so. On Linux and
+macOS nothing stops two programs from opening the same port, and the monitor could take the
+bootloader's answers from the uploader.
+
+**Path lengths on Windows.** Windows limits paths to 259 characters unless long paths are turned on,
+and the compiler that builds RUI3 (ARM's GCC 9) cannot use longer paths even then. The platform
+checks before it downloads a framework package and again before it compiles, and stops with a
+message that says what to change: turn on long paths, or move PlatformIO's folder to a short path
+with the `PLATFORMIO_CORE_DIR` environment variable (such as `C:\pio`); and for the build, move the
+project to a shorter folder or set a short `build_dir`. As a guide, with long paths off PlatformIO's
+folder can be about 70 characters long and a project folder about 100, so the usual
+`C:\Users\<name>\.platformio` and `C:\Users\<name>\Documents\PlatformIO\Projects\<project>` fit.
+
+**Accented letters on Windows.** PlatformIO's folder needs a path with only ASCII letters (see
+[Troubleshooting](#troubleshooting)); projects can have accented letters in their path.
+
+**Apple Silicon.** The toolchain PlatformIO provides for RUI3 (GCC 9) is built for Intel Macs and
+runs through Rosetta 2. Without Rosetta 2 the compiler cannot start (macOS reports "Bad CPU type in
+executable"); install it with `softwareupdate --install-rosetta`.
+
+**What has been tested.** Every change is built in CI on Linux, Windows, an Intel Mac and an Apple
+Silicon Mac, and the four give byte-identical firmware. Uploads to all three MCU families
+(RAK3172, RAK4631 and RAK11720) have been tested on Linux and on Windows 11, on Windows also from
+the PlatformIO IDE. On macOS 15 (Intel), installing, building and finding the boards'
+ports have been tested, but not uploads yet. The uploaders are the same Python code on every OS,
+and their tests run on both CI Macs against simulated boards.
 
 ## Libraries
 
@@ -373,7 +434,8 @@ the path in the message for letters outside plain ASCII, such as accents in a us
 a command file, and the compiler cannot open paths with such letters from it. Move PlatformIO's
 folder to a plain path: set the environment variable `PLATFORMIO_CORE_DIR` to a folder such as
 `C:\pio`, then open a new terminal or restart the IDE (PlatformIO installs its platforms and
-packages there again). Your projects can stay where they are.
+packages there again). Your projects can stay where they are. If builds still fail, point the
+`TEMP` and `TMP` environment variables at a plain path too, such as `C:\pio\tmp`.
 
 **The upload cannot find the board, or stops because several ports have its USB ids.** Set
 `upload_port` (see [Uploading](#uploading)), and close any serial monitor that holds the port.
@@ -406,9 +468,7 @@ board's settings, which can still name the firmware the board had before. `AT+VE
   LoRaMac version they ship with.
 - On Apollo3 boards, the package for Bluetooth OTA updates that the Arduino IDE also writes is not
   built.
-- Every change is built on Linux, Windows, an Intel Mac and an Apple Silicon Mac, and the four give
-  byte-identical firmware. Uploads to all three MCU families have been tested on Linux and on
-  Windows 11; on macOS they are untested so far.
+- Uploads have not been tested on a Mac yet (see [Windows and macOS](#windows-and-macos)).
 - On Windows, PlatformIO's folder needs a path with only ASCII letters: the compiler cannot open
   the BSP's files below a user name with accents (see [Troubleshooting](#troubleshooting)). Your
   projects can have accented letters in their path.
@@ -431,6 +491,9 @@ The repository holds the whole platform; it does not fork RAK's BSP repositories
 | `tests/` | Unit tests, including the uploaders against simulated boards |
 | `examples/` | Example projects |
 | `.github/` | CI and release workflows, and the scripts they run |
+
+The maintainer tools (`tools/bsp.py`, `tools/boards.py`) run on Linux and macOS; packaging is not
+supported on Windows.
 
 Each RUI3 release of RAK's BSP repositories ([RAK-STM32-RUI](https://github.com/RAKWireless/RAK-STM32-RUI),
 [RAK-nRF52-RUI](https://github.com/RAKWireless/RAK-nRF52-RUI),

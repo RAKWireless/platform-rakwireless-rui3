@@ -196,6 +196,8 @@ Standalone use: `python builder/nrf52_dfu.py upload --port /dev/ttyACM0 [--hwid 
 
 ## Framework packaging
 
+The maintainer tools (`tools/bsp.py`, `tools/boards.py`) are supported on Linux and macOS; the release workflow packages on Ubuntu. Packaging is not supported on Windows (decided 2026-11-25: nobody packages there, and it is untested), but the tools' unit tests run on the Windows CI runner.
+
 Upstream BSPs have no `package.json`, so `tools/bsp.py package` repackages each tag:
 1. Export the tag (GitHub archive or local clone), check that `cores/<core>` exists, and that every archive member was unpacked under its own name: on a filesystem that ignores case (macOS, Windows), `SPI.h` and `spi.h` of one folder become one file without an error, and the checks of step 3 could not see the loss
 2. Apply `tools/bsp_patches.py`; CRLF is normalised to LF before matching (STM32 BSP uses CRLF):
