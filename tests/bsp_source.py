@@ -94,6 +94,39 @@ def unpack(tarball, dest):
                     shutil.copyfileobj(src, out)
 
 
+def variant_files(family, filename):
+    """{variant: text} of every variants/<variant>/<filename> in the pinned BSP
+    of family, read from its tarball or the installed package, or
+    unittest.SkipTest."""
+    pin = pinned()
+    asset = bsp.asset_name(family, pin["tag"], pin["revision"])
+    for folder in _tarball_dirs():
+        tarball = os.path.join(folder, asset)
+        if os.path.isfile(tarball):
+            found = {}
+            with tarfile.open(tarball, "r:gz") as tar:
+                for member in tar:
+                    parts = member.name.lstrip("./").split("/")
+                    if member.isfile() and len(parts) == 3 and parts[0] == "variants" \
+                            and parts[2] == filename:
+                        with tar.extractfile(member) as f:
+                            found[parts[1]] = f.read().decode("utf-8", "replace")
+            return found
+    package = bsp.MCU_FAMILIES[family]["package"]
+    installed = _installed(package, bsp.package_version(pin["tag"], pin["revision"]))
+    if installed:
+        found = {}
+        variants = os.path.join(installed, "variants")
+        for variant in sorted(os.listdir(variants)):
+            path = os.path.join(variants, variant, filename)
+            if os.path.isfile(path):
+                with open(path, encoding="utf-8", errors="replace") as f:
+                    found[variant] = f.read()
+        return found
+    raise unittest.SkipTest("the pinned BSP (%s) is not here; fetch it with "
+                            "`python tools/bsp.py fetch --pinned --out dist`" % pin["release"])
+
+
 def pinned_bsp(family):
     """A folder holding the pinned BSP of family, or unittest.SkipTest."""
     if family in _unpacked:

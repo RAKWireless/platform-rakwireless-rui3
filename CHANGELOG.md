@@ -9,6 +9,10 @@ as `bsp-<upstream tag>` releases.
 
 ## [Unreleased]
 
+### Added
+
+- `tools/parity.py`, which builds a sketch with arduino-cli and with this platform and compares the two builds.
+
 ## [4.3.1] - 2026-12-03
 
 ### Added
