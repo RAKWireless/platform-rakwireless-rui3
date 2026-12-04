@@ -5,7 +5,10 @@ repackaged as a PlatformIO framework package.
 Every patch is a plain text substitution or a small added file, so it is safe
 to run on any BSP version: if the original text is missing, either the patch is
 already in place (the replacement text is present) or upstream changed the
-file, in which case a warning is reported and the file is left as it was.
+file, in which case a warning is reported and the file is left as it was. The
+one exception is the RAK5010's build flag (apply_board_flag_patches): without
+it the board does not compile, so a boards.txt it cannot patch stops the
+packaging instead.
 
 Before the patches, folders the build never reads are removed (prune_unused),
 when their paths are too deep to unpack on Windows.
@@ -32,6 +35,10 @@ PATCH_NOTES = [
                             "second time (`LED_BUILTIN`, `strncpy_P`, some variants' `PIN_SPI_*` "
                             "and `PIN_WIRE_*`, and a few others), so they no longer warn in every "
                             "file that includes them; every macro keeps the value it had."),
+    ("RAK5010 `SOFT_SE`", "the RAK5010's build flags get the `-DSOFT_SE` every other nRF52 board "
+                          "has; without it the LoRaMac-node sources, which RUI3 compiles for "
+                          "every board, do not build, so the RAK5010 did not compile at all. "
+                          "The flag adds no code to RAK5010 firmware."),
 ]
 
 # The FUOTA package sources (LmhpFragmentation.c, LmhpClockSync.c,
@@ -318,6 +325,73 @@ def apply_redefinition_patches(bsp_root, core_dir, log=print):
     return changed
 
 
+# RUI3 compiles the LoRaMac-node sources for every nRF52 board, the boards
+# without LoRa included, and those sources need SOFT_SE: NUM_OF_KEYS and the
+# KeyList member of SecureElementNvmData_t exist only with it
+# (secure-element-nvm.h). Every nRF52 board in boards.txt passes -DSOFT_SE
+# except the RAK5010, so that board does not compile on the 4.2.3 and 4.3.0
+# BSPs, in the Arduino IDE either. Guarding the code that fails is not
+# enough: soft-se.c and se-identity.h then fail the same way. The flag adds no
+# code to RAK5010 firmware: built with the 4.3.0 BSP, it changes the
+# preprocessed text of only the LoRaMac-node sources and NvmDataMgmt.c, and
+# none of those is linked into an image for this board, which has no LoRa
+# radio and so never calls them (checked on an empty sketch and RAK's seven
+# RAK5010 examples, with the linker map and the symbol table).
+#
+# This is the only build setting the packages add to upstream's. A boards.txt
+# without exactly one feature line for the board stops the packaging, so no
+# package ships without the flag; once upstream passes the flag itself, the
+# patch changes nothing and says it can be removed.
+BOARD_FLAG_PATCHES = {
+    "nRF5": [("WisTrioRAK5010Board", "-DSOFT_SE")],
+}
+
+
+def _flags(line):
+    """The flags of a boards.txt line, the part after its "=", as tokens."""
+    return line.split(b"=", 1)[1].split() if b"=" in line else []
+
+
+def apply_board_flag_patches(bsp_root, core_dir, log=print):
+    """Append the flags of BOARD_FLAG_PATCHES to their boards'
+    build.flags.feature lines in boards.txt.
+
+    Returns the list of files that were modified. Raises SystemExit when a
+    board's feature line is missing or repeated, or boards.txt is missing.
+    """
+    patches = BOARD_FLAG_PATCHES.get(core_dir, [])
+    if not patches:
+        return []
+    path = os.path.join(bsp_root, "boards.txt")
+    if not os.path.isfile(path):
+        raise SystemExit("error: the %s BSP has no boards.txt to add %s to"
+                         % (core_dir, ", ".join(flag for _, flag in patches)))
+    # Bytes, so every other line and every line ending stay as they were.
+    with open(path, "rb") as f:
+        lines = f.read().splitlines(keepends=True)
+    changed = False
+    for board, flag in patches:
+        prefix, token = (board + ".").encode(), flag.encode()
+        if any(line.startswith(prefix) and token in _flags(line) for line in lines):
+            log("  warning: boards.txt already passes %s for %s; remove this patch when "
+                "pinning this tag" % (flag, board))
+            continue
+        feature = (board + ".build.flags.feature=").encode()
+        found = [i for i, line in enumerate(lines) if line.startswith(feature)]
+        if len(found) != 1:
+            raise SystemExit("error: boards.txt has %d %s lines, not one; cannot add %s"
+                             % (len(found), feature.decode(), flag))
+        line = lines[found[0]]
+        text = line.rstrip(b"\r\n")
+        lines[found[0]] = text + b" " + token + line[len(text):]
+        changed = True
+    if not changed:
+        return []
+    with open(path, "wb") as f:
+        f.write(b"".join(lines))
+    return [os.path.relpath(path, bsp_root)]
+
+
 def apply_all(bsp_root, core_dir, log=print):
     """Prune unused folders, then apply every compatibility patch.
 
@@ -326,4 +400,5 @@ def apply_all(bsp_root, core_dir, log=print):
     prune_unused(bsp_root, core_dir, log=log)
     return (apply_fuota_patches(bsp_root, core_dir, log=log)
             + apply_variant_app_patch(bsp_root, core_dir, log=log)
-            + apply_redefinition_patches(bsp_root, core_dir, log=log))
+            + apply_redefinition_patches(bsp_root, core_dir, log=log)
+            + apply_board_flag_patches(bsp_root, core_dir, log=log))

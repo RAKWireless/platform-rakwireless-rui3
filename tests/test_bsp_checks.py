@@ -222,6 +222,9 @@ class PackageCommandTest(unittest.TestCase):
         def fake_fetch(upstream, tag, workdir):
             root = os.path.join(workdir, "src")
             write_tree(root, names)
+            # Packaging adds a flag to the RAK5010's line and stops without it.
+            with open(os.path.join(root, "boards.txt"), "w") as f:
+                f.write("WisTrioRAK5010Board.build.flags.feature=-DNO_LORA_SUPPORT\n")
             return root, "0123456789abcdef", 1700000000
 
         stdout = io.StringIO()

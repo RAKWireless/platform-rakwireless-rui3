@@ -5,7 +5,8 @@ The FUOTA guards are checked by building the 4.x BSPs with SUPPORT_FUOTA;
 these tests cover the app.h patch on a small BSP-shaped tree, and check with
 the host C preprocessor that a sketch's own app.h no longer replaces the
 variant's inside ruiTop.h. They also cover the prune of STM32CubeWL's
-Projects/ folder.
+Projects/ folder, the #undef before redefined macros and the RAK5010's flag
+in boards.txt.
 
     python -m unittest discover -s tests
 """
@@ -290,6 +291,103 @@ class RedefinitionPatchTest(unittest.TestCase):
 
     def test_redefinitions_have_a_note(self):
         self.assertTrue(any("redefinition" in name.lower() for name, _ in bsp_patches.PATCH_NOTES))
+
+
+BOARDS_TXT = (
+    "WisCoreRAK4631Board.name=WisBlock Core RAK4631 Board\n"
+    "WisCoreRAK4631Board.build.flags.feature=-DSOFT_SE -DLORA_STACK_104\n"
+    "WisTrioRAK5010Board.name=WisTrio Cellular RAK5010 Board\n"
+    "WisTrioRAK5010Board.build.flags.feature=-DLORA_STACK_104 -DNO_LORA_SUPPORT -DSUPPORT_AT\n"
+    "WisTrioRAK5010Board.build.sd_fwid=0x0100\n"
+)
+RAK5010_FEATURE = "WisTrioRAK5010Board.build.flags.feature=-DLORA_STACK_104 -DNO_LORA_SUPPORT -DSUPPORT_AT"
+ALREADY = ("  warning: boards.txt already passes -DSOFT_SE for WisTrioRAK5010Board; "
+           "remove this patch when pinning this tag")
+
+
+class BoardFlagPatchTest(unittest.TestCase):
+    def setUp(self):
+        self.root = tempfile.mkdtemp(prefix="bsp-flags-")
+        self.addCleanup(shutil.rmtree, self.root)
+        self.log = []
+        self.path = os.path.join(self.root, "boards.txt")
+
+    def patch(self, core=CORE):
+        return bsp_patches.apply_board_flag_patches(self.root, core, log=self.log.append)
+
+    def test_flag_is_appended_to_the_rak5010_feature_line_only(self):
+        write(self.path, BOARDS_TXT)
+        self.assertEqual(self.patch(), ["boards.txt"])
+        self.assertEqual(self.log, [])
+        self.assertEqual(read(self.path), BOARDS_TXT.replace(RAK5010_FEATURE, RAK5010_FEATURE + " -DSOFT_SE"))
+
+    def test_line_endings_and_other_bytes_are_kept(self):
+        write(self.path, BOARDS_TXT, eol="\r\n")
+        with open(self.path, "ab") as f:
+            f.write(b"WisTrioRAK5010Board.vid.0=Caf\xe9\r\nlast=line without an ending")
+        with open(self.path, "rb") as f:
+            before = f.read()
+        self.patch()
+        with open(self.path, "rb") as f:
+            after = f.read()
+        feature = RAK5010_FEATURE.encode()
+        self.assertEqual(after, before.replace(feature + b"\r\n", feature + b" -DSOFT_SE\r\n"))
+
+    def test_feature_line_without_a_line_ending(self):
+        write(self.path, RAK5010_FEATURE)
+        self.patch()
+        self.assertEqual(read(self.path), RAK5010_FEATURE + " -DSOFT_SE")
+
+    def test_second_run_changes_nothing(self):
+        write(self.path, BOARDS_TXT)
+        self.patch()
+        before = read(self.path)
+        self.assertEqual(self.patch(), [])
+        self.assertEqual(read(self.path), before)
+        self.assertEqual(self.log, [ALREADY])
+
+    def test_upstream_flag_is_reported_and_left_alone(self):
+        for text in (BOARDS_TXT.replace("feature=-DLORA_STACK_104 -DNO", "feature=-DSOFT_SE -DLORA_STACK_104 -DNO"),
+                     BOARDS_TXT + "WisTrioRAK5010Board.build.extra_flags=-DSOFT_SE\n"):
+            self.log.clear()
+            write(self.path, text)
+            self.assertEqual(self.patch(), [])
+            self.assertEqual(read(self.path), text)
+            self.assertEqual(self.log, [ALREADY])
+
+    def test_a_longer_flag_is_not_the_flag(self):
+        write(self.path, BOARDS_TXT.replace("-DSUPPORT_AT", "-DSUPPORT_AT -DSOFT_SE_EXTRA"))
+        self.patch()
+        self.assertIn("-DSOFT_SE_EXTRA -DSOFT_SE\n", read(self.path))
+
+    def test_missing_or_repeated_line_stops_the_packaging(self):
+        feature = RAK5010_FEATURE + "\n"
+        for text in (BOARDS_TXT.replace(feature, ""), BOARDS_TXT + feature):
+            write(self.path, text)
+            with self.assertRaises(SystemExit) as raised:
+                self.patch()
+            self.assertIn("WisTrioRAK5010Board.build.flags.feature=", str(raised.exception))
+            self.assertEqual(read(self.path), text)
+
+    def test_missing_boards_txt_stops_the_packaging(self):
+        with self.assertRaises(SystemExit):
+            self.patch()
+
+    def test_other_cores_are_left_alone(self):
+        for core in ("STM32WLE", "apollo3"):
+            self.assertEqual(self.patch(core), [])
+        write(self.path, BOARDS_TXT)
+        for core in ("STM32WLE", "apollo3"):
+            self.assertEqual(self.patch(core), [])
+        self.assertEqual(read(self.path), BOARDS_TXT)
+
+    def test_apply_all_adds_the_flag(self):
+        write(self.path, BOARDS_TXT)
+        self.assertIn("boards.txt", bsp_patches.apply_all(self.root, CORE, log=self.log.append))
+        self.assertIn(RAK5010_FEATURE + " -DSOFT_SE\n", read(self.path))
+
+    def test_flag_has_a_note(self):
+        self.assertTrue(any("SOFT_SE" in name for name, _ in bsp_patches.PATCH_NOTES))
 
 
 if __name__ == "__main__":
