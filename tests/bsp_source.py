@@ -8,9 +8,10 @@ real boards. Looked for, in order:
   3. the installed PlatformIO package, if it is the pinned version.
 
 Without any of them the tests skip, naming the release and the command that
-fetches it. From a tarball only what the recipe resolver reads is unpacked:
-every folder, platform.txt, boards.txt, and the .a and .ld files it looks up,
-into one temporary folder per test run.
+fetches it. From a tarball only what the tests read is unpacked: every folder,
+platform.txt, boards.txt, the .a and .ld files the recipe resolver looks up,
+and the prebuilt bootloader images a debug probe writes, into one temporary
+folder per test run.
 """
 
 import atexit
@@ -44,9 +45,10 @@ def family_of_core(core):
 
 
 def wanted(name):
-    """Whether the resolver reads this file of a BSP package."""
+    """Whether the tests read this file of a BSP package."""
     base = name.rsplit("/", 1)[-1]
-    return name in ("platform.txt", "boards.txt") or base.endswith((".a", ".ld"))
+    return (name in ("platform.txt", "boards.txt") or base.endswith((".a", ".ld"))
+            or (name.startswith("prebuilt/") and base.endswith(".hex")))
 
 
 def _tarball_dirs():

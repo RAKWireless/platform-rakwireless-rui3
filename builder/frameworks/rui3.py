@@ -168,6 +168,13 @@ env.Append(
 # passed twice.
 env.Replace(LDSCRIPT_PATH=cfg.ldscript)
 
+# pio debug replaces the optimization and debug flags with debug_build_flags,
+# by default -Og -g2 -ggdb2, which makes the code larger: the STM32WLE5
+# firmware already fills about 90% of its flash. Debug builds keep the
+# recipes' own flags instead (they already ask for debug information), unless
+# the project sets debug_build_flags.
+env.Replace(PIODEBUGFLAGS=[flag for flag in cfg.ccflags if flag.startswith(("-O", "-g"))])
+
 # The RUI3 version of the BSP (platform.txt "version", e.g. 4.3.0 or
 # RUI_5.0.2). The STM32 uploader refuses boards that run another major
 # version (see builder/stm32_ymodem.py).
@@ -183,6 +190,26 @@ if family["arch"] == "nrf52":
         try:
             env.Replace(RUI3_DFU=nrf52_dfu.package_options(zip_recipe))
         except nrf52_dfu.DfuError as exc:
+            fail(str(exc))
+
+    # The Arduino IDE also writes <name>_full.hex, the image an SWD probe can
+    # write to an empty chip, with the post-objcopy hooks: nrfutil makes the
+    # bootloader settings page, and mergehex merges it with the bootloader, the
+    # SoftDevice and the application. builder/main.py writes the same files in
+    # Python, from the options and prebuilt files those hooks name.
+    import nrf52_full  # noqa: E402
+    hook_prefix = "recipe.hooks.objcopy.postobjcopy."
+    hook_keys = sorted(
+        (key for key in cfg.props if key.startswith(hook_prefix) and key.endswith(".pattern")
+         and key[len(hook_prefix):-len(".pattern")].isdigit()),
+        key=lambda key: int(key[len(hook_prefix):-len(".pattern")]))
+    if hook_keys:
+        try:
+            env.Replace(RUI3_FULL=nrf52_full.full_image_options(
+                [bsp.recipe(key, cfg.props) for key in hook_keys],
+                bsp.expand("{build.path}/{build.project_name}.hex", cfg.props),
+                bsp.expand("{build.path}/{build.project_name}_full.hex", cfg.props)))
+        except nrf52_full.FullHexError as exc:
             fail(str(exc))
 
 # Apollo3 firmware is uploaded as an OTA package. The BSP's upload recipe
@@ -203,6 +230,16 @@ elif family["arch"] == "apollo3":
             bsp.expand("{build.path}/{build.project_name}.bin", cfg.props)))
     except apollo3_ota.OtaError as exc:
         fail(str(exc))
+
+# The BSP files a debug probe writes with the application and for the
+# bootloader target (see builder/swd.py). A missing file only matters to those
+# two, so it is kept as a message for them rather than failing every build.
+import swd  # noqa: E402
+if core in swd.FAMILIES:
+    try:
+        env.Replace(RUI3_SWD=swd.bsp_files(core, FRAMEWORK_DIR, cfg.props))
+    except swd.SwdError as exc:
+        env.Replace(RUI3_SWD={"error": str(exc)})
 
 # BSP code embeds __FILE__ in assert and log messages, so the firmware would
 # otherwise carry the absolute install path of the package: different on

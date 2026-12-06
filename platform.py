@@ -23,6 +23,15 @@ CORE_TO_PACKAGE = {
 
 IS_WINDOWS = sys.platform == "win32"
 
+# Debug probes, by upload protocol: the PlatformIO package that talks to each
+# (installed only when a project chooses that protocol) and, for OpenOCD, the
+# interface script and transport.
+PROBE_PACKAGES = {"cmsis-dap": "tool-openocd", "stlink": "tool-openocd", "jlink": "tool-jlink"}
+OPENOCD_INTERFACES = {
+    "cmsis-dap": ["-f", "interface/cmsis-dap.cfg", "-c", "transport select swd"],
+    "stlink": ["-f", "interface/stlink.cfg", "-c", "transport select hla_swd"],
+}
+
 # The deepest path a framework package may hold, in characters below its root.
 # tools/bsp.py refuses to package anything deeper (its PACKAGE_PATH_BUDGET has
 # the same value, and a test keeps the two equal), so a core folder that fits
@@ -66,10 +75,79 @@ class Rakwirelessrui3Platform(PlatformBase):
         if core in CORE_TO_PACKAGE:
             self.packages[CORE_TO_PACKAGE[core]]["optional"] = False
 
+        # The probe tools likewise, from this environment's upload protocol.
+        # pio debug installs the debug tool's own package by itself.
+        for name in set(PROBE_PACKAGES.values()):
+            if name in self.packages:
+                self.packages[name]["optional"] = True
+        protocol = variables.get("upload_protocol",
+                                 self.board_config(board).get("upload.protocol", ""))
+        if PROBE_PACKAGES.get(protocol) in self.packages:
+            self.packages[PROBE_PACKAGES[protocol]]["optional"] = False
+
         self._apply_bsp_dist_override()
         if IS_WINDOWS and core in CORE_TO_PACKAGE:
             self._check_windows_install_path(CORE_TO_PACKAGE[core])
         return super().configure_default_packages(variables, targets)
+
+    def get_boards(self, id_=None):
+        result = super().get_boards(id_)
+        if not result:
+            return result
+        if id_:
+            return self._add_debug_tools(result)
+        for key in result:
+            result[key] = self._add_debug_tools(result[key])
+        return result
+
+    def _add_debug_tools(self, board):
+        """Debug tools for the probe protocols a board lists.
+
+        pio debug loads the program with the upload target (preload), not
+        with gdb's load: the RUI3 bootloader starts an application only with
+        the flag an upload sets next to it (see builder/swd.py), and gdb would
+        write the program's own sections alone. It stops at the sketch's
+        setup(), since main() is the BSP's.
+        """
+        debug = board.manifest.get("debug", {})
+        protocols = board.manifest.get("upload", {}).get("protocols", [])
+        tools = debug.setdefault("tools", {})
+        default = "cmsis-dap" if "cmsis-dap" in protocols else "jlink"
+        for probe in PROBE_PACKAGES:
+            if probe not in protocols or probe in tools:
+                continue
+            if probe == "jlink":
+                server = {
+                    "package": "tool-jlink",
+                    "executable": "JLinkGDBServerCL.exe" if IS_WINDOWS else "JLinkGDBServer",
+                    "arguments": ["-singlerun", "-if", "SWD", "-select", "USB",
+                                  "-device", debug.get("jlink_device", ""), "-port", "2331"],
+                }
+            else:
+                server = {
+                    "package": "tool-openocd",
+                    "executable": "bin/openocd",
+                    "arguments": (["-s", "$PACKAGE_DIR/openocd/scripts"] + OPENOCD_INTERFACES[probe]
+                                  + ["-f", "target/%s.cfg" % debug.get("openocd_target", "")]),
+                }
+            tools[probe] = {
+                "server": server,
+                "load_cmds": ["preload"],
+                "init_break": "tbreak setup",
+                "onboard": False,
+                "default": probe == default,
+            }
+        board.manifest["debug"] = debug
+        return board
+
+    def configure_debug_session(self, debug_config):
+        if debug_config.speed:
+            executable = (debug_config.server or {}).get("executable", "").lower()
+            if "openocd" in executable:
+                debug_config.server["arguments"].extend(
+                    ["-c", "adapter speed %s" % debug_config.speed])
+            elif "jlink" in executable:
+                debug_config.server["arguments"].extend(["-speed", debug_config.speed])
 
     def _check_windows_install_path(self, name):
         # PlatformIO unpacks a package below its cache folder and then moves

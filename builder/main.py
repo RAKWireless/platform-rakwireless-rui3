@@ -7,9 +7,12 @@ family, and dispatches to the framework-specific builder.
 """
 
 import os
+import shlex
+import subprocess
 import sys
 
 from SCons.Script import (
+    ARGUMENTS,
     COMMAND_LINE_TARGETS,
     Action,
     AlwaysBuild,
@@ -25,8 +28,10 @@ board = env.BoardConfig()
 sys.path.insert(0, os.path.join(platform.get_dir(), "builder"))
 import apollo3_ota  # noqa: E402
 import nrf52_dfu  # noqa: E402
+import nrf52_full  # noqa: E402
 import rui3_serial  # noqa: E402
 import stm32_ymodem  # noqa: E402
+import swd  # noqa: E402
 
 env.Replace(
     AR="arm-none-eabi-ar",
@@ -71,6 +76,25 @@ def build_dfu_package(target, source, env):
     try:
         nrf52_dfu.make_package(str(source[0]), str(target[0]), **options)
     except nrf52_dfu.DfuError as exc:
+        sys.stderr.write("Error: %s\n" % exc)
+        return 1
+    return None
+
+
+def build_settings_page(target, source, env):
+    try:
+        nrf52_full.make_settings(str(source[0]), str(target[0]), env["RUI3_FULL"]["settings"])
+    except nrf52_full.FullHexError as exc:
+        sys.stderr.write("Error: %s\n" % exc)
+        return 1
+    return None
+
+
+def build_full_image(target, source, env):
+    options = env["RUI3_FULL"]
+    try:
+        nrf52_full.make_full(str(source[0]), str(target[0]), options["settings"], options["parts"])
+    except nrf52_full.FullHexError as exc:
         sys.stderr.write("Error: %s\n" % exc)
         return 1
     return None
@@ -133,9 +157,80 @@ def find_upload_port(target, source, env):
 
 def upload_unsupported(target, source, env):
     sys.stderr.write(
-        "Error: this platform cannot upload to %s boards yet (upload_protocol = %s)\n"
-        % (core or "these", env.subst("$UPLOAD_PROTOCOL") or "none"))
+        "Error: this platform cannot upload to %s boards with upload_protocol = %s; "
+        "this board takes %s\n" % (
+            core or "these", env.subst("$UPLOAD_PROTOCOL") or "none",
+            ", ".join(board.get("upload.protocols", [])) or "none"))
     return 1
+
+
+def probe_flags(env):
+    # upload_flags go to the probe tool, as written in platformio.ini, one
+    # line at a time (a line such as `-c "adapter speed 1000"` is split as a
+    # shell would split it).
+    flags = []
+    for line in env.get("UPLOAD_FLAGS", []):
+        flags.extend(shlex.split(env.subst(line), posix=not swd.IS_WINDOWS))
+    return flags
+
+
+def run_probe(env, steps, name):
+    """Run the steps on the board through the upload_protocol's probe."""
+    files = env.get("RUI3_SWD") or {}
+    protocol = env.subst("$UPLOAD_PROTOCOL")
+    try:
+        if "error" in files:
+            raise swd.SwdError(files["error"])
+        swd.check_probe(core, protocol)
+        if protocol == "jlink":
+            tool = platform.get_package_dir("tool-jlink")
+            script = os.path.join(env.subst("$BUILD_DIR"), "%s.jlink" % name)
+            with open(script, "w") as f:
+                f.write(swd.jlink_script(core, steps))
+            args = swd.jlink_command(tool or "", core, script, probe_flags(env))
+        else:
+            tool = platform.get_package_dir("tool-openocd")
+            args = swd.openocd_command(tool or "", core, protocol, steps, probe_flags(env))
+        if not tool:
+            raise swd.SwdError("the probe tool for upload_protocol = %s is not installed" % protocol)
+    except swd.SwdError as exc:
+        sys.stderr.write("Error: %s\n" % exc)
+        return 1
+    if int(ARGUMENTS.get("PIOVERBOSE", 0)):
+        print(" ".join(shlex.quote(arg) for arg in args))
+    return subprocess.call(args)
+
+
+def probe_upload(target, source, env):
+    files = env.get("RUI3_SWD") or {"error": "the BSP files for an SWD upload were not found"}
+    if "error" in files:
+        sys.stderr.write("Error: %s\n" % files["error"])
+        return 1
+    return run_probe(env, swd.app_steps(core, source[0].get_abspath(), files), "upload")
+
+
+def burn_bootloader(target, source, env):
+    protocol = env.subst("$UPLOAD_PROTOCOL")
+    if protocol not in swd.PROBES:
+        sys.stderr.write(
+            "Error: the bootloader is written over SWD, with a debug probe; set "
+            "upload_protocol to the probe's protocol (cmsis-dap, stlink or jlink), "
+            "not %s\n" % (protocol or "none"))
+        return 1
+    files = env.get("RUI3_SWD") or {}
+    if "error" in files:
+        sys.stderr.write("Error: %s\n" % files["error"])
+        return 1
+    try:
+        steps = swd.bootloader_steps(core, files)
+    except swd.SwdError as exc:
+        sys.stderr.write("Error: %s\n" % exc)
+        return 1
+    print("Writing the BSP's RUI3 bootloader over SWD. The application and the settings "
+          "(factory defaults, certificates, user data) are kept. Steps:")
+    for line in swd.describe(core, steps):
+        print("  " + line)
+    return run_probe(env, steps, "bootloader")
 
 
 # ELF → BIN and HEX
@@ -167,6 +262,16 @@ env.Append(
             action=Action(build_dfu_package, "Creating DFU package $TARGET",
                           varlist=["RUI3_DFU"]),
             suffix=".zip",
+        ),
+        # RUI3_FULL holds the options and files of the BSP's post-objcopy
+        # hooks; the framework script sets it (see builder/frameworks/rui3.py).
+        HexToSettingsPage=Builder(
+            action=Action(build_settings_page, "Creating bootloader settings $TARGET",
+                          varlist=["RUI3_FULL"]),
+        ),
+        HexToFullImage=Builder(
+            action=Action(build_full_image, "Creating full image $TARGET",
+                          varlist=["RUI3_FULL"]),
         ),
         BinToOtaPackage=Builder(
             action=Action(build_ota_package, "Creating OTA package $TARGET",
@@ -202,6 +307,26 @@ if is_nrf52:
         if key_file:
             env.Depends(target_zip, key_file)
     build_targets.append(target_zip)
+
+# nRF52 boards also get the bootloader settings page for the application and
+# the full image, as the Arduino IDE writes them after each build: settings,
+# bootloader, SoftDevice and application in one file. A probe writes the
+# settings page with the application, so that the bootloader starts it.
+target_settings = None
+full_options = env.get("RUI3_FULL")
+if is_nrf52 and full_options:
+    settings_path = os.path.join("$BUILD_DIR", "${PROGNAME}_settings.hex")
+    full_path = os.path.join("$BUILD_DIR", "${PROGNAME}_full.hex")
+    if "nobuild" in COMMAND_LINE_TARGETS:
+        target_settings = settings_path
+        build_targets.append(full_path)
+    else:
+        target_settings = env.HexToSettingsPage(settings_path, target_hex)
+        target_full = env.HexToFullImage(full_path, target_hex)
+        env.Depends(target_full, [
+            part for part in full_options["parts"]
+            if part not in (nrf52_full.APP, nrf52_full.SETTINGS)])
+        build_targets.extend([target_settings, target_full])
 
 # Apollo3 boards update through an OTA package built from the bin file, under
 # the name the Arduino IDE gives it.
@@ -240,7 +365,16 @@ SERIAL_UPLOADS = {
     ("apollo3", "amota"): (target_ota, apollo3_ota, apollo3_ota.OtaError, False),
 }
 upload = SERIAL_UPLOADS.get((core, env.subst("$UPLOAD_PROTOCOL")))
-if upload:
+if env.subst("$UPLOAD_PROTOCOL") in swd.PROBES and core in swd.FAMILIES:
+    # A debug probe writes the application hex file over SWD, with what the
+    # bootloader needs to start it (see builder/swd.py).
+    env.AddPlatformTarget(
+        "upload",
+        target_hex,
+        env.VerboseAction(probe_upload, "Uploading $SOURCE over SWD"),
+        "Upload",
+    )
+elif upload:
     image, module, error, check_version = upload
     env.AddPlatformTarget(
         "upload",
@@ -258,5 +392,13 @@ else:
         env.VerboseAction(upload_unsupported, "Uploading $SOURCE"),
         "Upload",
     )
+
+env.AddPlatformTarget(
+    "bootloader",
+    None,
+    env.VerboseAction(burn_bootloader, "Burning the RUI3 bootloader"),
+    "Burn Bootloader",
+    "Write the BSP's RUI3 bootloader over SWD, keeping the application and the settings",
+)
 
 Default([target_buildprog, target_size])

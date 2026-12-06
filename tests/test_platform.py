@@ -1,5 +1,6 @@
 """
-Tests for platform.py's Windows pre-install check. platform.py is loaded with
+Tests for platform.py: the Windows pre-install check, the probe tools it
+installs, and the debug tools it gives each board. platform.py is loaded with
 small stand-ins for PlatformIO's PlatformBase and UserSideException, and
 winreg is replaced by a stub, so the Windows path runs on any OS. The
 framework packages are those of a release made with the packager's Windows
@@ -225,6 +226,115 @@ class WindowsInstallCheckTest(unittest.TestCase):
         self.assertEqual(len(p.lookups), 1)
         self.assertTrue(p.lookups[0][1].startswith("file://"), p.lookups[0][1])
         self.assertTrue(p.lookups[0][1].endswith("/dist/" + filename), p.lookups[0][1])
+
+
+
+class ProbePackageTest(unittest.TestCase):
+    def configure(self, p, **variables):
+        variables.setdefault("board", "rak3172")
+        with mock.patch.object(platform_py, "IS_WINDOWS", False):
+            p.configure_default_packages(variables, [])
+
+    def optional(self, p):
+        return {name: p.packages[name]["optional"] for name in ("tool-openocd", "tool-jlink")}
+
+    def test_tools_follow_the_upload_protocol(self):
+        p = platform_py.Rakwirelessrui3Platform("STM32WLE", FITTING_CORE)
+        for protocol, expected in (
+                ("cmsis-dap", {"tool-openocd": False, "tool-jlink": True}),
+                ("stlink", {"tool-openocd": False, "tool-jlink": True}),
+                ("jlink", {"tool-openocd": True, "tool-jlink": False}),
+                # Reset per environment: a serial protocol installs neither.
+                ("ymodem", {"tool-openocd": True, "tool-jlink": True})):
+            self.configure(p, upload_protocol=protocol)
+            self.assertEqual(self.optional(p), expected, protocol)
+
+    def test_default_protocol_installs_no_tool(self):
+        p = platform_py.Rakwirelessrui3Platform("STM32WLE", FITTING_CORE)
+        self.configure(p)
+        self.assertEqual(self.optional(p), {"tool-openocd": True, "tool-jlink": True})
+
+
+class Board(object):
+    def __init__(self, name):
+        with open(os.path.join(ROOT, "boards", name + ".json")) as f:
+            self.manifest = json.load(f)
+
+
+class DebugToolsTest(unittest.TestCase):
+    def tools(self, name, windows=False):
+        p = platform_py.Rakwirelessrui3Platform("STM32WLE", FITTING_CORE)
+        with mock.patch.object(platform_py, "IS_WINDOWS", windows):
+            return p._add_debug_tools(Board(name)).manifest["debug"]["tools"]
+
+    def test_stm32(self):
+        tools = self.tools("rak3172")
+        self.assertEqual(sorted(tools), ["cmsis-dap", "jlink", "stlink"])
+        self.assertEqual(tools["cmsis-dap"]["server"], {
+            "package": "tool-openocd", "executable": "bin/openocd",
+            "arguments": ["-s", "$PACKAGE_DIR/openocd/scripts", "-f", "interface/cmsis-dap.cfg",
+                          "-c", "transport select swd", "-f", "target/stm32wlx.cfg"]})
+        self.assertEqual(tools["stlink"]["server"]["arguments"][2:6],
+                         ["-f", "interface/stlink.cfg", "-c", "transport select hla_swd"])
+        self.assertEqual(tools["jlink"]["server"]["arguments"],
+                         ["-singlerun", "-if", "SWD", "-select", "USB", "-device", "STM32WLE5CC",
+                          "-port", "2331"])
+        self.assertEqual([name for name in tools if tools[name]["default"]], ["cmsis-dap"])
+        for tool in tools.values():
+            # The upload sets the bootloader's flag; gdb's load would not.
+            self.assertEqual(tool["load_cmds"], ["preload"])
+            self.assertEqual(tool["init_break"], "tbreak setup")
+            self.assertFalse(tool["onboard"])
+
+    def test_apollo3_has_jlink_only(self):
+        tools = self.tools("rak11720", windows=True)
+        self.assertEqual(list(tools), ["jlink"])
+        self.assertTrue(tools["jlink"]["default"])
+        self.assertEqual(tools["jlink"]["server"]["executable"], "JLinkGDBServerCL.exe")
+        self.assertIn("AMA3B1KK-KBR", tools["jlink"]["server"]["arguments"])
+
+    def test_no_tools_without_probe_protocols(self):
+        self.assertEqual(self.tools("rak4631"), {})
+
+    def test_manifest_tools_are_kept(self):
+        board = Board("rak3172")
+        board.manifest["debug"]["tools"] = {"cmsis-dap": {"custom": True}}
+        p = platform_py.Rakwirelessrui3Platform("STM32WLE", FITTING_CORE)
+        tools = p._add_debug_tools(board).manifest["debug"]["tools"]
+        self.assertEqual(tools["cmsis-dap"], {"custom": True})
+
+    def test_speed(self):
+        p = platform_py.Rakwirelessrui3Platform("STM32WLE", FITTING_CORE)
+        for executable, expected in (("bin/openocd", ["-c", "adapter speed 1000"]),
+                                     ("JLinkGDBServer", ["-speed", "1000"])):
+            config = mock.Mock(speed="1000", server={"executable": executable, "arguments": []})
+            p.configure_debug_session(config)
+            self.assertEqual(config.server["arguments"], expected)
+
+
+class ManifestTest(unittest.TestCase):
+    """Every board of a family lists the same probe protocols and debug
+    settings, and each SVD file it names is in misc/svd."""
+
+    EXPECTED = {
+        "STM32WLE": (["ymodem", "cmsis-dap", "stlink", "jlink"],
+                     {"jlink_device": "STM32WLE5CC", "openocd_target": "stm32wlx",
+                      "svd_path": "STM32WLE5_CM4.svd"}),
+        "apollo3": (["amota", "jlink"], {"jlink_device": "AMA3B1KK-KBR", "svd_path": "apollo3.svd"}),
+        "nRF5": (["nrfutil"], None),
+    }
+
+    def test_manifests(self):
+        names = sorted(n[:-5] for n in os.listdir(os.path.join(ROOT, "boards")) if n.endswith(".json"))
+        self.assertEqual(len(names), 17)
+        for name in names:
+            manifest = Board(name).manifest
+            protocols, debug = self.EXPECTED[manifest["build"]["core"]]
+            self.assertEqual(manifest["upload"]["protocols"], protocols, name)
+            self.assertEqual(manifest["upload"]["protocol"], protocols[0], name)
+            self.assertEqual(manifest.get("debug"), debug, name)
+            if debug:
+                self.assertTrue(os.path.isfile(os.path.join(ROOT, "misc", "svd", debug["svd_path"])))
 
 
 if __name__ == "__main__":

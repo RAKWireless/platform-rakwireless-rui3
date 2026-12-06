@@ -12,6 +12,10 @@ as `bsp-<upstream tag>` releases.
 ### Added
 
 - `tools/parity.py`, which builds a sketch with arduino-cli and with this platform and compares the two builds.
+- nRF52 builds also write `firmware_full.hex` (SoftDevice, bootloader, settings and application), as the Arduino IDE does.
+- Uploads over SWD with a debug probe: `cmsis-dap`, `stlink` and `jlink` on STM32WLE5 boards, `jlink` on Apollo3 boards.
+- `pio run -t bootloader` writes the BSP's RUI3 bootloader over SWD, keeping the application and the settings.
+- `pio debug` on STM32WLE5 and Apollo3 boards, with the MCUs' register descriptions (SVD).
 
 ## [4.3.1] - 2026-12-03
 

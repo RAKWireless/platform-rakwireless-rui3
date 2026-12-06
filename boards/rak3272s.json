@@ -15,6 +15,11 @@
     },
     "variant": "WisDuo_RAK3172_Evaluation_Board"
   },
+  "debug": {
+    "jlink_device": "STM32WLE5CC",
+    "openocd_target": "stm32wlx",
+    "svd_path": "STM32WLE5_CM4.svd"
+  },
   "frameworks": [
     "arduino"
   ],
@@ -24,7 +29,10 @@
     "maximum_size": 200704,
     "protocol": "ymodem",
     "protocols": [
-      "ymodem"
+      "ymodem",
+      "cmsis-dap",
+      "stlink",
+      "jlink"
     ],
     "use_1200bps_touch": true,
     "wait_for_upload_port": true

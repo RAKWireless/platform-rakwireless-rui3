@@ -235,7 +235,8 @@ unknown option or value fails the build with the list of valid ones.
 
 ## Uploading
 
-`pio run -t upload` builds the firmware and uploads it over the board's serial port. The uploader
+`pio run -t upload` builds the firmware and uploads it over the board's serial port (or with a
+debug probe, see [Over SWD](#over-swd-with-a-debug-probe)). The uploader
 first sends `at+boot`, which makes the running RUI3 firmware restart into its bootloader, then
 sends the image in the bootloader's protocol. This works whether the sketch leaves the port to
 the AT command console or uses it for its own data. There is no button to press.
@@ -246,7 +247,10 @@ the AT command console or uses it for its own data. There is no button to press.
 | STM32WLE5 | `ymodem` | `firmware.bin` | YMODEM, as RAK's `uploader_ymodem` sends it |
 | Apollo3 | `amota` | `firmware_Nonsecure_OTA_Package_UART.bin` | Ambiq's AMOTA over UART, as the BSP's update script sends it |
 
-Each is the board's default; all images are written to `.pio/build/<env>/`.
+Each is the board's default; all images are written to `.pio/build/<env>/`. nRF52840 builds also
+write `firmware_full.hex`, as the Arduino IDE writes `<sketch>_full.hex`: the SoftDevice, the
+bootloader, its settings page and the application in one file, which a probe can write to an
+empty chip.
 
 PlatformIO finds the port from the board's USB ids. Boards with the same USB serial chip share
 them: every board with a CH340 (the RAK3172 family, RAK11720, ...) has `1A86:7523`, and every
@@ -265,13 +269,57 @@ An STM32WLE5 board whose AT console runs at another baud rate (`AT+BAUD`) is fou
 A board that came with RUI3 5.x can have a different bootloader. On STM32WLE5 boards, the 5.x
 FUOTA bootloader keeps the LoRaWAN stack in a flash partition of its own and installs only the
 first 92 KB of a 4.x image, while acknowledging all of it: the board no longer starts and needs
-an SWD probe to recover. The STM32WLE5 uploader therefore asks the board for its version
+an SWD probe to recover (see [Recovering a board](#recovering-a-board)). The STM32WLE5 uploader
+therefore asks the board for its version
 (`AT+VER=?`) and refuses one that runs another RUI3 major version than the BSP it builds with. To
 upload anyway:
 
 ```ini
 upload_flags = --force
 ```
+
+### Over SWD, with a debug probe
+
+A debug probe on the board's SWD pins (SWDIO, SWCLK, GND and the 3.3 V reference; RAK's
+documentation for each module shows where they are) writes the firmware directly to the flash,
+without the bootloader's help. It reaches a board whose sketch never answers `at+boot`, or whose
+bootloader cannot take an upload.
+
+| MCU | `upload_protocol` | Probe tool |
+|---|---|---|
+| STM32WLE5 | `cmsis-dap` (RAKDAP1 and other CMSIS-DAP probes), `stlink`, `jlink` | OpenOCD, or SEGGER's J-Link software |
+| Apollo3 | `jlink` | SEGGER's J-Link software (PlatformIO's OpenOCD has no Apollo3 support) |
+
+```ini
+upload_protocol = cmsis-dap
+```
+
+PlatformIO installs the probe tool the first time. The upload writes `firmware.hex` and what the
+RUI3 bootloader needs to start it, as a serial upload leaves it: on STM32WLE5 the "start the app"
+flag, on Apollo3 it clears the flag `at+boot` sets. It does not touch the bootloader or the
+settings (LoRaWAN keys, factory defaults, user data). `upload_flags` are passed to the probe tool,
+one argument per line:
+
+```ini
+upload_flags =
+  -c
+  adapter speed 1000
+```
+
+### Recovering a board
+
+`pio run -t bootloader` writes the BSP's RUI3 bootloader over SWD, with the probe set in
+`upload_protocol`; it prints what it erases and writes before it starts. It keeps the application
+and the settings, so a board that only lost its bootloader starts again, and serial uploads work
+again afterwards.
+
+- **STM32WLE5**: erases the bootloader area (`0x08000000`–`0x08005FFF`) and writes
+  `bootloader_stm32wle5xx.hex` and the "start the app" flag.
+- **Apollo3**: writes `bootloader_apollo3_rak11720.hex` and clears the bootloader's flag; Ambiq's
+  own boot loader below it is not touched.
+
+An STM32WLE5 board with the RUI3 5.x FUOTA bootloader, or a new chip without a bootloader, needs
+this before an SWD upload of a 4.x application: the upload writes the application only.
 
 ### Without PlatformIO
 
@@ -283,6 +331,25 @@ python builder/nrf52_dfu.py upload --port /dev/ttyACM0 .pio/build/rak4631/firmwa
 python builder/stm32_ymodem.py --port /dev/ttyUSB0 .pio/build/rak3172/firmware.bin
 python builder/apollo3_ota.py upload --port /dev/ttyUSB0 .pio/build/rak11722/firmware_Nonsecure_OTA_Package_UART.bin
 ```
+
+## Debugging
+
+`pio debug` and the PlatformIO IDE's debugger work with the same probes, on the boards that list
+them for upload (STM32WLE5 and Apollo3):
+
+```ini
+debug_tool = cmsis-dap
+```
+
+Before a session, PlatformIO builds the firmware in debug mode and uploads it with the
+environment's `upload_protocol`, serial or SWD: the RUI3 bootloader starts an application only
+with the flag an upload sets, which the debugger's own loading would not write. With
+`upload_protocol` set to the probe too, no serial port is needed. The session stops at the
+sketch's `setup()`; the peripheral registers are shown from the MCU's SVD file.
+
+The debug build keeps the BSP's optimization (`-Os`, with debug information): the STM32WLE5
+firmware already fills about 90% of its flash. Variables that the optimizer keeps in registers
+can show as `<optimized out>`. A project can choose its own flags with `debug_build_flags`.
 
 ## Serial monitor and AT commands
 
@@ -457,8 +524,8 @@ uploaders also work with a board that is already in its bootloader.
 
 **A sketch that hangs or crashes at start cannot be replaced.** The uploaders reach the
 bootloader through the running firmware (`at+boot`). If the sketch never gets far enough to
-answer, enter the bootloader the way your board's documentation describes, or reflash it with an
-SWD probe.
+answer, enter the bootloader the way your board's documentation describes, or upload over SWD
+(see [Over SWD, with a debug probe](#over-swd-with-a-debug-probe)).
 
 **The upload is refused: "the board runs RUI_5..."** The board has RUI3 5.x and may have a
 bootloader that cannot take a 4.x image; see [Boards that run RUI3 5.x](#boards-that-run-rui3-5x).
@@ -469,8 +536,9 @@ board's settings, which can still name the firmware the board had before. `AT+VE
 
 ## Limitations
 
-- Uploads over SWD (`upload_protocol = jlink` or `stlink`) and debugging (`pio debug`) are not
-  supported yet.
+- Uploads over SWD and debugging (`pio debug`) are not available for nRF52840 boards yet. On
+  Apollo3 boards they need a J-Link.
+- Uploads over SWD, the bootloader target and debugging have not been tested on a board yet.
 - FUOTA (`SUPPORT_FUOTA`) is not available with the RUI3 4.x BSPs: their FUOTA sources predate the
   LoRaMac version they ship with.
 - On Apollo3 boards, the package for Bluetooth OTA updates that the Arduino IDE also writes is not
@@ -492,7 +560,8 @@ The repository holds the whole platform; it does not fork RAK's BSP repositories
 | Path | Contents |
 |---|---|
 | `platform.json`, `platform.py` | Platform definition; picks the BSP package for the board's MCU family |
-| `builder/` | Build scripts: `main.py` (toolchain, images, upload), `frameworks/rui3.py` (the RUI3 build), `rui3_recipe.py` (reads the BSP's Arduino recipes), the three uploaders |
+| `builder/` | Build scripts: `main.py` (toolchain, images, upload), `frameworks/rui3.py` (the RUI3 build), `rui3_recipe.py` (reads the BSP's Arduino recipes), the three uploaders, `nrf52_full.py` (the merged nRF52 image), `swd.py` (probe uploads) |
+| `misc/svd/` | The MCUs' register descriptions for the debugger |
 | `boards/` | Board manifests, generated by `tools/boards.py` |
 | `tools/` | `bsp.py` (repackages BSP releases, fetches and compares them), `bsp_patches.py` (their compatibility fixes), `boards.py` (board manifests and this README's tables), `parity.py` (compares a build with arduino-cli's), `hwtest.py` (hardware sessions) |
 | `tests/` | Unit tests, including the uploaders against simulated boards |
