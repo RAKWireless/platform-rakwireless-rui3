@@ -319,7 +319,9 @@ again afterwards.
   own boot loader below it is not touched.
 
 An STM32WLE5 board with the RUI3 5.x FUOTA bootloader, or a new chip without a bootloader, needs
-this before an SWD upload of a 4.x application: the upload writes the application only.
+this before an SWD upload of a 4.x application: the upload writes the application only. On a
+RAK3172 that came with RUI3 5.0.2, the 4.x application then kept the board's DevEUI and LoRaWAN
+settings.
 
 ### Without PlatformIO
 
@@ -538,7 +540,8 @@ board's settings, which can still name the firmware the board had before. `AT+VE
 
 - Uploads over SWD and debugging (`pio debug`) are not available for nRF52840 boards yet. On
   Apollo3 boards they need a J-Link.
-- Uploads over SWD, the bootloader target and debugging have not been tested on a board yet.
+- Uploads over SWD, the bootloader target and debugging have been tested with a RAKDAP1
+  (`cmsis-dap`) on a RAK3172 only: `stlink`, `jlink` and Apollo3 boards are not tested yet.
 - FUOTA (`SUPPORT_FUOTA`) is not available with the RUI3 4.x BSPs: their FUOTA sources predate the
   LoRaMac version they ship with.
 - On Apollo3 boards, the package for Bluetooth OTA updates that the Arduino IDE also writes is not
