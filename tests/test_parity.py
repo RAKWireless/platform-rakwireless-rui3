@@ -513,8 +513,12 @@ class LayoutTest(TempTest):
         self.assertIsNone(parity.constructors(parity.elf.parse_elf(build_elf(sections, without))))
 
     def test_map_archive_members(self):
+        # An absolute path of this host, written with forward slashes: the
+        # parser returns it in the host's own form. A fixed "/tc/..." would not
+        # do, since Python 3.13 no longer takes it as absolute on Windows.
+        libc = self.path("tc", "lib", "libc_nano.a").replace(os.sep, "/")
         text = ("Archive member included to satisfy reference by file (symbol)\n\n"
-                "/tc/lib/libc_nano.a(lib_a-aeabi_atexit.o)\n"
+                + libc + "(lib_a-aeabi_atexit.o)\n"
                 "                              build/main.o (__aeabi_atexit)\n"
                 "build/libFrameworkRUI3.a(main.c.o)\n"
                 "                              (main)\n"
@@ -524,7 +528,7 @@ class LayoutTest(TempTest):
                 "/tc/lib/libm.a(not_a_member.o)\n")
         self.write("x.map", text)
         members = parity.map_archive_members(self.path("x.map"), self.path("project"), {"libFrameworkRUI3.a"})
-        self.assertEqual(members, {("libc_nano.a", "lib_a-aeabi_atexit.o"): "/tc/lib/libc_nano.a",
+        self.assertEqual(members, {("libc_nano.a", "lib_a-aeabi_atexit.o"): os.path.normpath(libc),
                                    ("libnfc.a", "nfc.o"): self.path("project", "lib", "libnfc.a")})
 
     def member(self, code, name="__aeabi_atexit"):
