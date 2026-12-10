@@ -151,8 +151,9 @@ build them yourself, see [Development](#development).
 A WisDuo module and the WisBlock Core built around it (for example `rak4630` and `rak4631`)
 build the same firmware: pick the board you have. Product names link to their documentation.
 
-`rak5010` does not compile with RUI3 4.2.3 or 4.3.0, in the Arduino IDE either (`LoRaMac.c` uses
-`NUM_OF_KEYS`, which the RAK5010 build does not define).
+RAK's board definition for the RAK5010 lacks `-DSOFT_SE`, so it does not compile with RUI3 4.2.3
+or 4.3.0, in the Arduino IDE either. The BSP packages add the flag, which adds no code to RAK5010
+firmware, so `rak5010` builds here. It has not been run on a board.
 
 ### Board options
 

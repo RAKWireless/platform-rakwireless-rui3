@@ -117,7 +117,7 @@ Started by hand for an existing tag, `release.yml` runs the same checks and crea
 3. **Phase 3 (DONE)**: Apollo3 / RAK11720 — builds on 4.3.0: Flash 29.4%, RAM 39.8%
 4. **Phase 4**: Polish, upload support (serial upload for all three families; verified on a RAK4631, a RAK3172 and a RAK11720), CI/CD, docs, publish (GitHub releases first; PlatformIO registry later)
 
-Known upstream bug: `rak5010` does not compile on 4.2.3 or 4.3.0, in the Arduino IDE either (`LoRaMac.c` uses `NUM_OF_KEYS`, which only exists with `SOFT_SE`, and RAK5010 does not define it).
+Known upstream bug: RAK's `rak5010` board definition does not compile on 4.2.3 or 4.3.0, in the Arduino IDE either (`LoRaMac.c` uses `NUM_OF_KEYS`, which only exists with `SOFT_SE`, and RAK5010 does not define it). The BSP packages add the flag from `bsp-v4.3.0_400-4` on (see Framework packaging), so the platform builds `rak5010`; `examples/system-info` has an environment for it. It has not been run on a board.
 
 ## BSP Packages (all at v4.3.0_400)
 

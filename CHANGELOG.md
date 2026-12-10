@@ -17,6 +17,15 @@ as `bsp-<upstream tag>` releases.
 - `pio run -t bootloader` writes the BSP's RUI3 bootloader over SWD, keeping the application and the settings.
 - `pio debug` on STM32WLE5 and Apollo3 boards, with the MCUs' register descriptions (SVD).
 
+### Changed
+
+- BSP packages are now `bsp-v4.3.0_400-4`, which add the `-DSOFT_SE` flag RAK's RAK5010 board definition lacks.
+- The system-info example also builds for `rak5010`.
+
+### Fixed
+
+- `rak5010` builds; it failed on `NUM_OF_KEYS`, in the Arduino IDE too. Not yet run on a board.
+
 ## [4.3.1] - 2026-12-03
 
 ### Added
