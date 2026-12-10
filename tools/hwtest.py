@@ -14,8 +14,8 @@ says which of the two happened.
 
     python hwtest.py facts                          # this machine, as the report records it
     python hwtest.py ports                          # serial ports, and which board answers on each
-    python hwtest.py session --ref v4.3.1           # install, build, find the boards
-    python hwtest.py session --ref v4.3.1 --flash   # ...then upload to each board and check it
+    python hwtest.py session --ref v4.3.2           # install, build, find the boards
+    python hwtest.py session --ref v4.3.2 --flash   # ...then upload to each board and check it
     python hwtest.py bootcheck --board rak4631      # the ports before and after at+boot
 
 Each command writes a report folder (report.md, session.json and one log per

@@ -40,7 +40,7 @@ python tools/bsp.py upstream [--pinned-tag v4.3.0_394]        # RAK tags newer t
 python tools/boards.py --pinned --check                       # against the pinned tarballs in dist/
 
 # Hardware session on this machine (any OS): install, build, upload, check, report
-python tools/hwtest.py session --ref v4.3.1 [--flash] [--occupied]
+python tools/hwtest.py session --ref v4.3.2 [--flash] [--occupied]
 python tools/hwtest.py ports | bootcheck --board rak4631 | facts
 
 # Platform release checks (what the release workflow runs on a tag)

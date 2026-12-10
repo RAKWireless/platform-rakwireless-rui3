@@ -9,6 +9,8 @@ as `bsp-<upstream tag>` releases.
 
 ## [Unreleased]
 
+## [4.3.2] - 2026-12-10
+
 ### Added
 
 - `tools/parity.py`, which builds a sketch with arduino-cli and with this platform and compares the two builds.
@@ -84,6 +86,7 @@ First release, published as a pre-release: so far the platform has been used on 
   BSP headers.
 - Examples: `system-info` and `lorawan-otaa`.
 
-[Unreleased]: https://github.com/RAKWireless/platform-rakwireless-rui3/compare/v4.3.1...HEAD
+[Unreleased]: https://github.com/RAKWireless/platform-rakwireless-rui3/compare/v4.3.2...HEAD
+[4.3.2]: https://github.com/RAKWireless/platform-rakwireless-rui3/compare/v4.3.1...v4.3.2
 [4.3.1]: https://github.com/RAKWireless/platform-rakwireless-rui3/compare/v4.3.0...v4.3.1
 [4.3.0]: https://github.com/RAKWireless/platform-rakwireless-rui3/releases/tag/v4.3.0
